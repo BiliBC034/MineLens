@@ -75,6 +75,8 @@ const BIOMES: Record<string, [colour: string, es: string, en: string]> = {
   end_highlands: ['b58cc0', 'El End (zona elevada)', 'End highlands'],
 };
 
+export const BIOME_IDS = Object.keys(BIOMES);
+
 export const biomeName = (id: string, lang: Lang) => BIOMES[id]?.[lang === 'es' ? 1 : 2] ?? id.replace(/_/g, ' ');
 
 /** As 0xRRGGBB. */

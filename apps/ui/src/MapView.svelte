@@ -1,9 +1,8 @@
 <script lang="ts">
   import {
     type Place,
-    STRUCTURES,
     type Shot,
-    type StructureId,
+    type SightId,
     VERSIONS,
     type World,
     biomeColour,
@@ -11,14 +10,17 @@
     biomeName,
     chunkbaseUrl,
     dimensionOf,
+    glimpseOf,
     hasCoords,
     parseSeed,
+    findsOf,
+    sightName,
     structureOf,
     worldIdOf,
   } from '@minelens/core';
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import StructureIcon from './StructureIcon.svelte';
+  import SightIcon from './SightIcon.svelte';
   import { blocks, coordsText, dimensionName, shortDay } from './lib/format.ts';
   import { BiomeLayer } from './lib/biome-layer.ts';
   import { getLang, t, tx } from './lib/i18n.svelte.ts';
@@ -65,11 +67,11 @@
   const spots = $derived(
     places.filter((p) => (p.worldId ?? '-') === current && (p.dimension ?? 'overworld') === dimension && p.x !== undefined) as Spot[],
   );
-  const others = $derived(mine.filter((s) => (dimensionOf(s) ?? 'overworld') === dimension && !structureOf(s)));
+  const others = $derived(mine.filter((s) => (dimensionOf(s) ?? 'overworld') === dimension && !structureOf(s) && !findsOf(s).length));
 
-  const hidden = new SvelteSet<StructureId | 'shots'>();
-  const kinds = $derived([...new Set(spots.map((p) => p.structure))]);
-  const toggle = (id: StructureId | 'shots') => (hidden.has(id) ? hidden.delete(id) : hidden.add(id));
+  const hidden = new SvelteSet<SightId | 'shots'>();
+  const kinds = $derived([...new Set(spots.map((p) => p.what))]);
+  const toggle = (id: SightId | 'shots') => (hidden.has(id) ? hidden.delete(id) : hidden.add(id));
 
   let width = $state(0);
   let height = $state(0);
@@ -120,7 +122,7 @@
 
   const icons = $derived(
     spots
-      .filter((p) => !hidden.has(p.structure))
+      .filter((p) => !hidden.has(p.what))
       .map((place) => ({ place, x: sx(place.x), y: sy(place.z) }))
       .filter(inside),
   );
@@ -159,20 +161,31 @@
   const version = $derived(currentWorld?.version ?? mine.find((s) => s.gameVersion)?.gameVersion ?? VERSIONS[0]);
   const biomes = $derived(seed === null || !dimension ? null : biomeMap(seed, dimension, version));
   const BIOMES_KEY = 'map-biomes';
-  let showBiomes = $state(localStorage.getItem(BIOMES_KEY) !== 'off');
+  /** All of them, only what the pictures show, or none. */
+  type BiomeMode = 'all' | 'seen' | 'off';
+  const saved = localStorage.getItem(BIOMES_KEY);
+  let mode = $state<BiomeMode>(saved === 'off' || saved === 'seen' ? saved : 'all');
+  const painting = $derived(mode !== 'off');
+  const here = $derived(mine.filter((s) => (dimensionOf(s) ?? 'overworld') === dimension));
+  /** As text, so that a picture getting a note or a tag does not count as a new view. */
+  const views = $derived(mode === 'seen' ? JSON.stringify(here.map(glimpseOf).filter((g) => g !== null)) : '');
   let canvas = $state<HTMLCanvasElement>();
   let layer = $state.raw<BiomeLayer | null>(null);
   let tick = $state(0);
-  const biomeAt = (x: number, z: number) => (biomes ? biomes.names[biomes.at(x, z)] : null);
+  const explored = $derived((void tick, mode === 'seen' ? layer?.explored : undefined));
+  function biomeAt(x: number, z: number) {
+    const biome = biomes?.at(x, z);
+    return biome === undefined || (mode === 'seen' && !explored?.has(x, z, biome)) ? null : biomes!.names[biome];
+  }
 
-  function toggleBiomes() {
-    showBiomes = !showBiomes;
-    localStorage.setItem(BIOMES_KEY, showBiomes ? 'on' : 'off');
+  function setMode(next: BiomeMode) {
+    mode = next;
+    localStorage.setItem(BIOMES_KEY, next);
   }
 
   $effect(() => {
-    if (!biomes || !showBiomes) return;
-    const next = new BiomeLayer(seed!, dimension, version, () => tick++);
+    if (!biomes || !painting) return;
+    const next = new BiomeLayer({ seed: seed!, dimension, version }, views ? JSON.parse(views) : null, () => tick++);
     layer = next;
     return () => {
       next.close();
@@ -277,6 +290,20 @@
           {dimensionName(d)}
         </button>
       {/each}
+      {#if biomes}
+        <span class="biomes">
+          <span class="swatch" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <select value={mode} onchange={(e) => setMode(e.currentTarget.value as BiomeMode)} aria-label={t('biomes')}>
+            <option value="all">{t('biomesAll')}</option>
+            <option value="seen">{t('biomesSeen')}</option>
+            <option value="off">{t('biomesOff')}</option>
+          </select>
+          {#if explored}<span class="dim">{t('biomesFound', { n: explored.size })}</span>{/if}
+        </span>
+      {:else if currentWorld && seed === null}
+        <button class="hint" onclick={onworlds}>{t('biomesNeedSeed')}</button>
+      {/if}
+      {#if chunkbase}<a href={chunkbase} target="_blank" rel="noopener">{t('openChunkbase')}</a>{/if}
       <span class="end">
         <button class="btn step" onclick={() => zoomAt(width / 2, height / 2, 2)} aria-label={t('zoomOut')}>−</button>
         <button class="btn step" onclick={() => zoomAt(width / 2, height / 2, 0.5)} aria-label={t('zoomIn')}>+</button>
@@ -287,8 +314,8 @@
     <div class="legend">
       {#each kinds as id (id)}
         <button class={{ off: hidden.has(id) }} aria-pressed={!hidden.has(id)} onclick={() => toggle(id)}>
-          <StructureIcon {id} size={24} />
-          {tx(STRUCTURES[id].name)}
+          <SightIcon {id} size={24} />
+          {tx(sightName(id))}
         </button>
       {/each}
       {#if others.length}
@@ -296,14 +323,6 @@
           <span class="dot"></span>{t('otherShots')}
         </button>
       {/if}
-      {#if biomes}
-        <button class={{ off: !showBiomes }} aria-pressed={showBiomes} onclick={toggleBiomes}>
-          <span class="swatch" aria-hidden="true"><i></i><i></i><i></i><i></i></span>{t('biomes')}
-        </button>
-      {:else if currentWorld && seed === null}
-        <button class="hint" onclick={onworlds}>{t('biomesNeedSeed')}</button>
-      {/if}
-      {#if chunkbase}<a href={chunkbase} target="_blank" rel="noopener">{t('openChunkbase')}</a>{/if}
     </div>
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -320,7 +339,7 @@
       onpointerleave={(e) => e.pointerType === 'mouse' && (cursor = null)}
       onwheel={wheel}
     >
-      {#if biomes && showBiomes}<canvas bind:this={canvas} aria-hidden="true"></canvas>{/if}
+      {#if biomes && painting}<canvas bind:this={canvas} aria-hidden="true"></canvas>{/if}
       <svg class="grid" aria-hidden="true" {width} {height}>
         {#each lines.x as x (x)}
           <line x1={sx(x)} x2={sx(x)} y1="0" y2={height} class={{ zero: x === 0 }} />
@@ -353,9 +372,9 @@
           style:left="{x}px"
           style:top="{y}px"
           onclick={() => (selectedId = place.id)}
-          aria-label="{tx(STRUCTURES[place.structure].name)} {blocks(place)}"
+          aria-label="{tx(sightName(place.what))} {blocks(place)}"
         >
-          <StructureIcon id={place.structure} size={34} />
+          <SightIcon id={place.what} size={34} />
           <span class="tip pixel">{blocks(place)}</span>
         </button>
       {/each}
@@ -363,9 +382,9 @@
       {#if selected}
         <div class="card">
           <header>
-            <StructureIcon id={selected.structure} size={40} />
+            <SightIcon id={selected.what} size={40} />
             <div>
-              <h2>{tx(STRUCTURES[selected.structure].name)}</h2>
+              <h2>{tx(sightName(selected.what))}</h2>
               <p class="pixel">{blocks(selected)}</p>
             </div>
             <button class="btn" onclick={() => (selectedId = null)}>{t('close')}</button>
@@ -425,6 +444,9 @@
     gap: 0 1rem;
     padding: 0 1.25rem 0.5rem;
     white-space: nowrap;
+    /* Two rows; with more to show, it scrolls instead of eating the map. */
+    max-height: calc(72px + 0.5rem);
+    overflow-y: auto;
   }
   .legend button {
     display: flex;
@@ -439,9 +461,14 @@
     opacity: 0.4;
     text-decoration: line-through;
   }
-  .legend a {
-    margin-left: auto;
+  .bar a,
+  .bar .hint {
+    align-self: center;
+    padding: 0;
+    background: none;
+    border: 0;
     color: var(--glow);
+    text-decoration: underline;
   }
   .dot {
     width: 20px;
@@ -638,6 +665,11 @@
     stroke: rgb(0 0 0 / 0.75);
     stroke-width: 3px;
   }
+  .biomes {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
   .swatch {
     display: grid;
     grid-template-columns: 10px 10px;
@@ -655,10 +687,6 @@
   }
   .swatch i:nth-child(4) {
     background: #2c5f96;
-  }
-  .legend .hint {
-    color: var(--glow);
-    text-decoration: underline;
   }
   /* Touch screens pinch instead. */
   @media (max-width: 760px) {

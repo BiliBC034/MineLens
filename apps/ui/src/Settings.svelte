@@ -49,6 +49,29 @@
     }
   }
 
+  let forgetting = $state(false);
+  let sure = $state(false);
+  let erasing = $state(false);
+  let eraseError = $state('');
+
+  async function erase(what: 'device' | 'account') {
+    erasing = true;
+    eraseError = '';
+    try {
+      if (bridge) await bridge.deleteAccount();
+      else {
+        const cloud = await import('./lib/cloud.ts');
+        await (what === 'account' ? cloud.deleteAccount() : cloud.forget());
+      }
+      sure = false;
+    } catch (e) {
+      const text = e instanceof Error ? e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, '') : String(e);
+      eraseError = /timeout/.test(text) ? t('connectTimeout') : /user-mismatch/.test(text) ? t('deleteOther') : t('deleteFailed', { e: text });
+    } finally {
+      erasing = false;
+    }
+  }
+
   async function leave() {
     const cloud = await import('./lib/cloud.ts');
     await cloud.leave();
@@ -194,6 +217,37 @@
   </div>
 {/snippet}
 
+{#snippet dataBody()}
+  {#if !bridge}
+    <div class="line">
+      <div class="grow">
+        <h3>{t('forget')}</h3>
+        <p class="dim">{t('forgetHelp')}</p>
+      </div>
+      {#if forgetting}
+        <button class="btn" onclick={() => (forgetting = false)}>{t('cancel')}</button>
+        <button class="btn danger" onclick={() => erase('device')} disabled={erasing}>{t('forgetYes')}</button>
+      {:else}
+        <button class="btn" onclick={() => (forgetting = true)}>{t('delete')}</button>
+      {/if}
+    </div>
+  {/if}
+  <div class="line">
+    <div class="grow">
+      <h3>{t('deleteAccount')}</h3>
+      <p class="dim">{t('deleteHelp')}</p>
+      {#if sure}<p>{t('deleteAsk')}</p>{/if}
+    </div>
+    {#if sure}
+      <button class="btn" onclick={() => (sure = false)} disabled={erasing}>{t('cancel')}</button>
+      <button class="btn danger" onclick={() => erase('account')} disabled={erasing}>{t(erasing ? 'deleteBusy' : 'deleteYes')}</button>
+    {:else}
+      <button class="btn" onclick={() => (sure = true)}>{t('delete')}</button>
+    {/if}
+  </div>
+  {#if eraseError}<p class="line bad" role="alert">{eraseError}</p>{/if}
+{/snippet}
+
 {#snippet uninstallBody()}
   <div class="line">
     <div class="grow">
@@ -219,6 +273,9 @@
     {@render group(t('ai'), aiBody)}
     {@render group(t('folders'), foldersBody)}
     {@render group(t('about'), updateBody)}
+  {/if}
+  {#if account}{@render group(t('dataTitle'), dataBody)}{/if}
+  {#if bridge && status}
     {@render group(t('uninstallTitle'), uninstallBody)}
   {/if}
 </div>

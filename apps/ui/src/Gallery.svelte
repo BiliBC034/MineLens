@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { type Shot, dimensionOf, structureOf } from '@minelens/core';
-  import StructureIcon from './StructureIcon.svelte';
+  import { type Shot, dimensionOf, findsOf, structureOf } from '@minelens/core';
+  import SightIcon from './SightIcon.svelte';
   import { coordsText, shortDay, timeText } from './lib/format.ts';
   import { t } from './lib/i18n.svelte.ts';
   import type { Source } from './lib/source.ts';
@@ -19,7 +19,7 @@
   {#if total !== null}<p class="count">{t('countOf', { n: shots.length, total })}</p>{/if}
   <ul>
     {#each shots as s, i (s.id)}
-      {const structure = $derived(structureOf(s))}
+      {const seen = $derived([structureOf(s), ...findsOf(s)].filter((id) => id !== undefined))}
       <li>
         <!-- Days flow one after another, so that a day with one picture does not take a whole row. -->
         <time class={{ first: isFirstOfDay(i) }} datetime={new Date(s.takenAt).toISOString()}>
@@ -34,7 +34,9 @@
             height="300"
           />
           {#if s.favorite}<span class="star" aria-label={t('favorite')}>★</span>{/if}
-          {#if structure}<span class="structure"><StructureIcon id={structure} size={28} /></span>{/if}
+          {#if seen.length}
+            <span class="seen">{#each seen.slice(0, 4) as id (id)}<SightIcon {id} size={26} />{/each}</span>
+          {/if}
           {#if coordsText(s)}
             <span class="coords pixel" style:--dimension="var(--{dimensionOf(s)}, var(--edge))">{coordsText(s)}</span>
           {/if}
@@ -103,7 +105,9 @@
     font-size: 1.25rem;
     line-height: 1.2;
   }
-  .structure {
+  .seen {
+    display: flex;
+    gap: 4px;
     position: absolute;
     top: 6px;
     left: 6px;

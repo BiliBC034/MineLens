@@ -14,7 +14,7 @@ globalThis.fetch = (url, init) =>
     init && { ...init, body: init.body?.replaceAll('minelens-f3d7d', process.env.GCLOUD_PROJECT) },
   );
 
-const { Cloud, signInWithGoogle } = await import('../apps/desktop/src/cloud.ts');
+const { Cloud, SignedOutError, signInWithGoogle } = await import('../apps/desktop/src/cloud.ts');
 const idToken = (sub) => JSON.stringify({ sub, email: `${sub}@example.com`, email_verified: true });
 
 let ana;
@@ -62,4 +62,20 @@ test('deleting removes the picture and leaves a mark for the other computers', a
   await pc.pushEdit(shot.id, { deleted: true, editedAt: 200 });
   const [edit] = await pc.editsSince(170);
   assert.equal(edit.deleted, true);
+});
+
+test('deleting the account leaves nothing in the cloud and signs every computer out', async () => {
+  const session = await signInWithGoogle(idToken('ivo'));
+  const pc = new Cloud(session);
+  for (const id of ['s1', 's2']) await pc.upload({ ...shot, id }, media);
+  await pc.pushWorld({ id: 'w1', name: 'pruebas', editedAt: 1 });
+  await pc.deleteAccount();
+
+  const admin = { headers: { authorization: 'Bearer owner' } };
+  for (const what of ['shots', 'images', 'worlds']) {
+    const res = await fetch(`https://firestore.googleapis.com/v1/projects/minelens-f3d7d/databases/(default)/documents/users/${session.uid}/${what}`, admin);
+    assert.deepEqual(await res.json(), {}, what);
+  }
+  await assert.rejects(new Cloud(session).editsSince(0), SignedOutError);
+  assert.equal((await new Cloud(ana).worldsSince(0)).length, 1);
 });

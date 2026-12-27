@@ -47,6 +47,9 @@ test('worlds follow the same rules', async () => {
 
 test('malformed or oversized data is refused', async () => {
   const ref = doc(as('ana'), 'users/ana/shots/a1');
+  await assertSucceeds(setDoc(ref, { ...shot, biome: 'plains', target: 'cow', finds: [{ value: 'cow', p: 0.8 }], maybeFinds: ['pig'], found: ['cow'] }));
+  await assertFails(setDoc(ref, { ...shot, found: Array(101).fill('cow') }));
+  await assertFails(setDoc(ref, { ...shot, biome: 'x'.repeat(129) }));
   await assertFails(setDoc(ref, { ...shot, extra: 1 }));
   await assertFails(setDoc(ref, { ...shot, id: 'other' }));
   await assertFails(setDoc(ref, { ...shot, note: 'x'.repeat(2001) }));

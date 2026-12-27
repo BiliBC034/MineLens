@@ -18,15 +18,24 @@ export interface Shot {
   y?: number;
   z?: number;
   facing?: string;
+  /** Where the player was looking, in the game's own degrees: 0 is south and turns clockwise; down is positive. */
+  yaw?: number;
+  pitch?: number;
   dimension?: Dimension;
   biome?: string;
   gameVersion?: string;
+  /** The ore, spawner or mob that F3 said the player was pointing at. */
+  target?: string;
   /** Single-player world name or server address. */
   world?: string;
 
   tags?: Record<string, Decision>;
   /** Structures the model considered but was not sure enough to claim, likeliest first. */
   maybe?: string[];
+  /** Ores, mobs and spawners the model saw, surest first. */
+  finds?: Decision[];
+  /** Those it was not sure enough about. */
+  maybeFinds?: string[];
   caption?: string;
 
   favorite?: boolean;
@@ -36,12 +45,14 @@ export interface Shot {
   worldId?: string;
   /** The structure the user chose; 'none' means there is not one. Wins over the model's answer. */
   structure?: string;
+  /** Everything the user says is in the picture. Wins over `finds`. */
+  found?: string[];
   /** When the user last changed something. */
   editedAt?: number;
 }
 
 /** What people can change, on any of their devices. Coordinates too, for pictures taken without F3. */
-export const EDITABLE = ['favorite', 'note', 'deleted', 'worldId', 'structure', 'x', 'y', 'z', 'dimension'] as const;
+export const EDITABLE = ['favorite', 'note', 'deleted', 'worldId', 'structure', 'found', 'biome', 'x', 'y', 'z', 'dimension'] as const;
 export type ShotEdit = Partial<Pick<Shot, (typeof EDITABLE)[number]>>;
 
 /** Keeps only what may be edited, so nothing else can be slipped in. */

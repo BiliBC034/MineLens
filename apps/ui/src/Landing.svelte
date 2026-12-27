@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { GLYPHS, STRUCTURES, type StructureId, candidateChunk, STRUCTURE_SETS } from '@minelens/core';
+  import { GLYPHS, STRUCTURES, type SightId, type StructureId, candidateChunk, STRUCTURE_SETS, sightName } from '@minelens/core';
   import { onMount } from 'svelte';
   import Glyph from './Glyph.svelte';
   import LangSwitch from './LangSwitch.svelte';
   import SignIn from './SignIn.svelte';
-  import StructureIcon from './StructureIcon.svelte';
+  import SightIcon from './SightIcon.svelte';
   import { t, tx } from './lib/i18n.svelte.ts';
   import { DOWNLOADS, FILES, REPO, currentOs } from './lib/release.ts';
 
@@ -76,7 +76,8 @@
   );
   const here = { x: (-1722 / 16 / huts.spacing + 5) * 100, y: (-1943 / 16 / huts.spacing + 5) * 100 };
 
-  const icons = Object.keys(STRUCTURES) as StructureId[];
+  const structures = Object.keys(STRUCTURES) as StructureId[];
+  const icons: SightId[] = [...structures, 'spawner', 'diamond_ore', 'redstone_ore', 'emerald_ore', 'creeper', 'pig', 'axolotl', 'blaze'];
 </script>
 
 <div class="landing">
@@ -107,13 +108,13 @@
           <span>Block: {scene.at.join(' ')}</span>
           <span>minecraft:{scene.dimension} FC: 0</span>
         </div>
-        <div class="subject"><StructureIcon id={scene.id} size={176} /></div>
+        <div class="subject"><SightIcon id={scene.id} size={176} /></div>
         <span class={['key', 'pixel', { down: taken }]}>F2</span>
       </div>
       <div class="chart">
         {#each pinned as p (p.id)}
           <span class={['pin', { last: p.id === scene.id }]} style:left="{p.pin[0]}%" style:top="{p.pin[1]}%">
-            <StructureIcon id={p.id} size={38} />
+            <SightIcon id={p.id} size={38} />
           </span>
         {/each}
         {#if taken}
@@ -146,10 +147,10 @@
 
     <article>
       <ul class="icons">
-        {#each icons as id (id)}<li title={tx(STRUCTURES[id].name)}><StructureIcon {id} size={44} /><span class="sr">{tx(STRUCTURES[id].name)}</span></li>{/each}
+        {#each icons as id (id)}<li title={tx(sightName(id))}><SightIcon {id} size={44} /><span class="sr">{tx(sightName(id))}</span></li>{/each}
       </ul>
       <div>
-        <h3>{t('how2', { n: icons.length })}</h3>
+        <h3>{t('how2', { n: structures.length })}</h3>
         <p>{t('how2Text')}</p>
       </div>
     </article>
@@ -161,7 +162,7 @@
           <rect class="spot" x={r.x - 4} y={r.y - 4} width="8" height="8" />
         {/each}
         <circle class="ring" cx={here.x} cy={here.y} r="17" />
-        <foreignObject x={here.x - 14} y={here.y - 14} width="28" height="28"><StructureIcon id="swamp_hut" size={28} /></foreignObject>
+        <foreignObject x={here.x - 14} y={here.y - 14} width="28" height="28"><SightIcon id="swamp_hut" size={28} /></foreignObject>
       </svg>
       <div>
         <h3>{t('how3')}</h3>

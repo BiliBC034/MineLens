@@ -2,29 +2,39 @@
   import {
     DECISIONS,
     type DecisionSpec,
+    type FindId,
     MODEL_NAMES,
     STRUCTURES,
     type Shot,
     type ShotEdit,
-    type StructureId,
+    type SightId,
     type World,
+    biomeColour,
+    biomeName,
+    biomeOf,
     checkSeed,
     chunkbaseUrl,
     decisionLabel,
     dimensionOf,
+    findsOf,
     hasCoords,
+    isFind,
+    isSight,
     isStructure,
     linkedCoords,
+    sightName,
     structureOf,
     worldIdOf,
   } from '@minelens/core';
-  import StructureIcon from './StructureIcon.svelte';
-  import { coordsText, dayText, dimensionName, timeText } from './lib/format.ts';
+  import Combo from './Combo.svelte';
+  import SightIcon from './SightIcon.svelte';
+  import { biomeChoices, findChoices, structureChoices } from './lib/choices.ts';
+  import { biomesIn, coordsText, dayText, dimensionName, timeText } from './lib/format.ts';
   import { getLang, t, tx } from './lib/i18n.svelte.ts';
   import { type Source, bridge } from './lib/source.ts';
 
   let {
-    shot,
+    shot: stored,
     source,
     worlds,
     hasPrevious,
@@ -40,6 +50,11 @@
     onstep: (n: number) => void;
     onclose: () => void;
   } = $props();
+
+  /** Edits show at once, and the next one builds on them, even if the library has not answered yet. */
+  let mine = $state.raw<{ id: string; at: number; edit: ShotEdit }>({ id: '', at: 0, edit: {} });
+  const waiting = $derived(mine.id === stored.id && (stored.editedAt ?? 0) < mine.at);
+  const shot = $derived(waiting ? { ...stored, ...mine.edit } : stored);
 
   let dialog = $state<HTMLDialogElement>();
   let full = $state('');
@@ -59,11 +74,14 @@
   const world = $derived(worlds.find((w) => w.id === worldId));
   const seed = $derived(structure && hasCoords(shot) ? checkSeed(structure, world, dimension, shot.x, shot.z) : undefined);
   const chunkbase = $derived(world && chunkbaseUrl(world, dimension, shot.x, shot.z));
-  const names = $derived(
-    (Object.keys(STRUCTURES) as StructureId[])
-      .map((value) => ({ value, name: tx(STRUCTURES[value].name) }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
-  );
+  const biome = $derived(biomeOf(shot, world));
+  const around = $derived(biomesIn(shot, world).filter((b) => b !== biome));
+  const found = $derived(findsOf(shot));
+  const unsure = $derived(shot.found ? [] : (shot.maybeFinds ?? []).filter(isFind).filter((id) => !found.includes(id)));
+
+  const structures = $derived([{ value: 'none', name: t('noStructure') }, ...structureChoices()]);
+  const biomes = $derived([{ value: '', name: t('biomeAuto') }, ...biomeChoices()]);
+  const finds = $derived(findChoices().filter((c) => !found.includes(c.value as FindId)));
   const tags = $derived(
     Object.entries(shot.tags ?? {})
       .filter(([key]) => key in DECISIONS)
@@ -94,9 +112,11 @@
 
   async function edit(change: ShotEdit) {
     error = '';
+    mine = { id: shot.id, at: Date.now(), edit: { ...(waiting && mine.edit), ...change } };
     try {
       await source.edit(shot, change);
     } catch (e) {
+      mine = { id: '', at: 0, edit: {} };
       error = t('saveFailed', { e: e instanceof Error ? e.message : String(e) });
     }
   }
@@ -138,6 +158,14 @@
     if (e.key === 'ArrowRight') onstep(1);
   }
 </script>
+
+{#snippet swatch(id: string)}
+  <span class="swatch" style:background="#{biomeColour(id).toString(16).padStart(6, '0')}"></span>
+{/snippet}
+
+{#snippet icon(id: string)}
+  {#if isSight(id)}<SightIcon id={id as SightId} size={24} />{:else if id && id !== 'none'}{@render swatch(id)}{/if}
+{/snippet}
 
 <dialog bind:this={dialog} {onclose} {onkeydown} aria-label={t('shotOf', { d: dayText(shot.takenAt) })}>
   <div class="picture">
@@ -195,17 +223,14 @@
     <section class="fields">
       <label for="structure">{t('structure')}</label>
       <div class="pick">
-        {#if structure}<StructureIcon id={structure} size={40} />{/if}
-        <select id="structure" value={structure ?? 'none'} onchange={(e) => edit({ structure: e.currentTarget.value })}>
-          <option value="none">{t('noStructure')}</option>
-          {#each names as n (n.value)}<option value={n.value}>{n.name}</option>{/each}
-        </select>
+        {#if structure}<SightIcon id={structure} size={40} />{/if}
+        <Combo id="structure" choices={structures} value={structure ?? 'none'} placeholder={t('typeToSearch')} {icon} onpick={(v) => edit({ structure: v })} />
       </div>
       {#if !structure && shot.structure === undefined && shot.maybe?.length}
         <p class="dim small">{t('maybeOne')}</p>
         <div class="row">
           {#each shot.maybe.filter(isStructure) as id (id)}
-            <button class="btn guess" onclick={() => edit({ structure: id })}><StructureIcon {id} size={24} />{tx(STRUCTURES[id].name)}</button>
+            <button class="btn guess" onclick={() => edit({ structure: id })}><SightIcon {id} size={24} />{tx(STRUCTURES[id].name)}</button>
           {/each}
         </div>
       {/if}
@@ -220,6 +245,40 @@
         {:else if seed === null}
           <p class="small bad">{t('seedDenies')}</p>
         {/if}
+      {/if}
+
+      <label for="finds">{t('alsoSeen')}</label>
+      {#if found.length}
+        <ul class="chips">
+          {#each found as id (id)}
+            <li>
+              <SightIcon {id} size={24} />{tx(sightName(id))}
+              <button onclick={() => edit({ found: found.filter((f) => f !== id) })} aria-label={t('removeFind', { f: tx(sightName(id)) })}>×</button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <Combo id="finds" choices={finds} placeholder={t('addFind')} {icon} onpick={(v) => edit({ found: [...found, v] })} />
+      {#if unsure.length}
+        <p class="dim small">{t('maybeFinds')}</p>
+        <div class="row">
+          {#each unsure as id (id)}
+            <button class="btn guess" onclick={() => edit({ found: [...found, id] })}><SightIcon {id} size={24} />{tx(sightName(id))}</button>
+          {/each}
+        </div>
+      {/if}
+
+      <label for="biome">{t('biome')}</label>
+      <div class="pick">
+        {#if biome}{@render swatch(biome)}{/if}
+        <Combo id="biome" choices={biomes} value={biome ?? ''} placeholder={t('biomeUnknown')} {icon} onpick={(v) => edit({ biome: v })} />
+      </div>
+      {#if biome && !shot.biome}<p class="dim small">{t('biomeFromSeed')}</p>{/if}
+      {#if around.length}
+        <p class="dim small">{t('biomesAround')}</p>
+        <ul class="around">
+          {#each around as id (id)}<li>{@render swatch(id)}{biomeName(id, getLang())}</li>{/each}
+        </ul>
       {/if}
 
       <label for="world">{t('world')}</label>
@@ -268,9 +327,7 @@
 
     <p class="dim small">
       {dayText(shot.takenAt)}, {timeText(shot.takenAt)}<br />
-      {shot.width} × {shot.height}{shot.gameVersion ? `, Minecraft ${shot.gameVersion}` : ''}{shot.biome
-        ? `, ${t('biome', { b: shot.biome.replace(/_/g, ' ') })}`
-        : ''}
+      {shot.width} × {shot.height}{shot.gameVersion ? `, Minecraft ${shot.gameVersion}` : ''}
     </p>
     {#if missing}<p class="dim small">{t('imageMissing')}</p>{/if}
     {#if error}<p class="bad" role="alert">{error}</p>{/if}
@@ -413,6 +470,53 @@
     display: flex;
     gap: 0.6rem;
     align-items: center;
+  }
+  .swatch {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--edge);
+  }
+  .around {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .around li {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .chips li {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding-left: 0.5rem;
+    background: var(--panel);
+    border: 1px solid var(--edge);
+  }
+  .chips button {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--dim);
+    font-size: 1.2rem;
+  }
+  .chips button:hover {
+    color: var(--bad);
   }
   .guess {
     padding-left: 0.5rem;

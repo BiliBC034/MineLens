@@ -5,6 +5,7 @@
   const params = new URLSearchParams(location.hash.split('?')[1]);
   const port = Number(params.get('port'));
   const token = params.get('state') ?? '';
+  const deleting = params.get('para') === 'borrar';
   const valid = Number.isInteger(port) && port > 1023 && port < 65536 && /^[0-9a-f]{48}$/.test(token);
 
   let busy = $state(false);
@@ -29,10 +30,10 @@
 </script>
 
 <main>
-  <h1 class="pixel">{t('linkTitle')}</h1>
+  <h1 class="pixel">{t(deleting ? 'deleteAccount' : 'linkTitle')}</h1>
   {#if valid}
-    <p>{t('linkText')}</p>
-    <button class="btn main" onclick={connect} disabled={busy}>{t(busy ? 'linkBusy' : 'connect')}</button>
+    <p>{t(deleting ? 'deleteLinkText' : 'linkText')}</p>
+    <button class="btn main" onclick={connect} disabled={busy}>{t(deleting ? 'signInGoogle' : busy ? 'linkBusy' : 'connect')}</button>
     <form bind:this={form} method="post" action="http://127.0.0.1:{port}/callback" hidden>
       <input name="state" value={token} />
       <input name="id_token" value={idToken} />

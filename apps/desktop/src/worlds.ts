@@ -37,8 +37,9 @@ export class Worlds extends EventEmitter<{ change: [] }> {
   detect(found: SavedWorld) {
     const id = worldIdFor(found.name);
     const known = this.get(id);
-    if (known && (known.seed || !found.seed)) return;
-    this.save({ id, name: found.name, version: found.version, seed: found.seed, ...known, ...(found.seed && { seed: found.seed }), editedAt: 0 });
+    const news = !known || (found.seed && !known.seed) || (found.version && !known.version);
+    if (!news) return;
+    this.save({ ...known, id, name: known?.name ?? found.name, seed: known?.seed || found.seed, version: known?.version || found.version, editedAt: 0 });
   }
 
   /** Changes made on another device. */

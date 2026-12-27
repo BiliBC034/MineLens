@@ -1,10 +1,10 @@
 # MineLens
 
-Guarda cada captura de Minecraft Java con sus coordenadas, reconoce la estructura que sale en ella y la clava en un mapa. En el ordenador, en el móvil y en la web, en español y en inglés.
+Guarda cada captura de Minecraft Java con sus coordenadas, reconoce las estructuras, minerales, mobs y spawners que salen en ella y los clava en un mapa con los biomas de tu seed. En el ordenador, en el móvil y en la web, en español y en inglés.
 
 **[Web y descargas](https://minelens-f3d7d.web.app)** · [Todas las versiones](../../releases)
 
-*MineLens files every Minecraft Java screenshot with its coordinates, recognises the structure in it and pins it on a map. Available in English and Spanish.*
+*MineLens files every Minecraft Java screenshot with its coordinates, recognises the structures, ores, mobs and spawners in it and pins them on a map painted with your seed's biomes. Available in English and Spanish.*
 
 ## Cómo funciona
 
@@ -13,20 +13,24 @@ Guarda cada captura de Minecraft Java con sus coordenadas, reconoce la estructur
    - **Coordenadas:** con F3 abierto, lee XYZ, dimensión, orientación, bioma y versión comparando la letra del juego píxel a píxel. No usa IA, así que no se inventa números. Entiende el F3 clásico y el de paneles de la 26.4.
    - **Mundo:** lo saca del registro del juego. En tus mundos lee también la seed; en un servidor la escribes tú.
    - **Estructura:** [Intern-Decision-2B](https://huggingface.co/internlm/Intern-Decision-2B), un modelo abierto de decisiones, elige entre las 27 del catálogo. Si hay seed, se combina con los sitios donde el juego puede haber generado cada una.
-   - **Descripción (opcional):** Qwen3.5-0.8B escribe una frase. Se puede desactivar en los ajustes y borrar su modelo.
+   - **Minerales, mobs y spawners:** el mismo modelo los busca en dos rondas: primero propone candidatos por grupos y luego los compara entre sí. Lo que ve a medias lo propone como duda. Se equivoca más que con las estructuras, y todo se corrige escribiendo en un buscador.
+   - **Bioma:** el de F3 si está en pantalla y, si no, el que la seed genera en esas coordenadas. Como F3 también dice hacia dónde miras, el mapa puede ir destapando solo los biomas que salen en tus capturas.
+   - **Descripción (opcional):** Qwen3.5-0.8B escribe una frase. Viene desactivada; la app ofrece descargarla la primera vez y se puede quitar cuando quieras.
 3. Sube a tu cuenta una copia comprimida. El PNG original nunca se mueve ni se borra.
 
 La IA se ejecuta en tu ordenador con [llama.cpp](https://github.com/ggml-org/llama.cpp): en el procesador mientras juegas y en la tarjeta gráfica cuando no. La primera vez descarga 2,7 GB, y 0,9 GB más si quieres descripciones.
 
 ### La seed
 
-`packages/core/src/seed.ts` repite el cálculo con el que el juego decide en qué chunk puede empezar cada estructura, con los datos de la 26.4.1. Está comprobado contra cientos de estructuras de mundos reales de 1.20.1, 1.21.7, 26.1.2 y 26.4.1. No mira el bioma: confirma lo que ya se ha visto, no predice qué hay. Las fortalezas (stronghold) siguen otra regla y no se comprueban.
+`packages/core/src/seed.ts` repite el cálculo con el que el juego decide en qué chunk puede empezar cada estructura, con los datos de la 26.4.1. Está comprobado contra cientos de estructuras de mundos reales de 1.20.1, 1.21.7, 26.1.2 y 26.4.1. También mira que el bioma la permita. Confirma lo que ya se ha visto, no predice qué hay. Las fortalezas (stronghold) siguen otra regla y no se comprueban.
+
+`packages/core/src/biomes.ts` hace lo mismo con los biomas y pinta el mapa. Comparado con unos 5000 puntos de mundos reales, acierta todos en 26.1.2 y el 99,9 % en 26.4.1. Funciona desde la 1.21.4. Las tablas salen del propio juego con `packages/core/scripts/generate-worldgen.mjs`.
 
 ## El código
 
 | Carpeta | Qué hay |
 |---|---|
-| `packages/core` | Lector de F3, seed, catálogo de estructuras con sus iconos, textos y tipos compartidos |
+| `packages/core` | Lector de F3, seed, biomas, catálogos con sus iconos, textos y tipos compartidos |
 | `apps/desktop` | App de escritorio (Electron): detecta el juego, ejecuta la IA, sincroniza y se actualiza |
 | `apps/ui` | Interfaz (Svelte), la misma en web, móvil y escritorio, y la página de inicio |
 | `apps/mobile` | App de Android (Capacitor) |
@@ -42,6 +46,7 @@ npm run dist         # instalador para este sistema
 ```
 
 - Para añadir una estructura, una entrada en `packages/core/src/structures.ts`: nombre, descripción para el modelo e icono.
+- Para añadir un mineral o un mob, una línea en `packages/core/src/finds.ts`.
 - Para añadir un idioma, `packages/core/src/i18n.ts`.
 - Si cambian las preguntas o el modelo, sube `ANALYSIS` en `apps/desktop/src/pipeline.ts` y todas las capturas se vuelven a mirar.
 
@@ -51,12 +56,16 @@ npm run dist         # instalador para este sistema
 - Una etiqueta genera los instaladores, prueba en Windows, Mac y Linux que se instalan, funcionan y se desinstalan sin dejar restos, crea la release y manda el APK a los testers de Firebase App Distribution:
 
 ```bash
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.4.0 && git push origin v0.4.0
 ```
 
-En Windows y con AppImage, las apps instaladas se actualizan solas desde la release. En Mac, `.deb` y Android avisan de que hay una versión nueva.
+En Windows y con AppImage, las apps instaladas se actualizan solas desde la release, salvo que se desactive en los ajustes. En Mac, `.deb` y Android avisan de que hay una versión nueva.
 
 El despliegue no usa claves guardadas: Google Cloud confía en la identidad de este repositorio (Workload Identity Federation), solo para `main` y las etiquetas `v*`. La clave que firma la app de Android está en los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD`.
+
+## Borrar tus datos
+
+En los ajustes puedes borrar tu cuenta con todo lo que hay en la nube, y en la web y el móvil, además, lo que guarda ese dispositivo.
 
 ## Desinstalar
 

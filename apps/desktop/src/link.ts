@@ -11,7 +11,12 @@ const page = (title: string, text: string) =>
  * Google refuses sign-in inside embedded browsers, so the user signs in on our web page, in their own browser, and
  * the page posts the Google token back to a one-shot server on this computer. `state` proves it answers our request.
  */
-export function requestGoogleToken(openBrowser: (url: string) => void, lang: Lang, timeoutMs = 5 * 60_000): Promise<string> {
+export function requestGoogleToken(
+  openBrowser: (url: string) => void,
+  lang: Lang,
+  purpose: 'connect' | 'delete' = 'connect',
+  timeoutMs = 5 * 60_000,
+): Promise<string> {
   const state = randomBytes(24).toString('hex');
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
@@ -34,7 +39,8 @@ export function requestGoogleToken(openBrowser: (url: string) => void, lang: Lan
           res.writeHead(400).end(page(translate(lang, 'linkFailed'), translate(lang, 'linkFailedText')));
           return;
         }
-        res.end(page(translate(lang, 'linkDone'), translate(lang, 'linkDoneText')));
+        const [title, text] = purpose === 'delete' ? (['deleteDone', 'deleteDoneText'] as const) : (['linkDone', 'linkDoneText'] as const);
+        res.end(page(translate(lang, title), translate(lang, text)));
         finish(() => resolve(token));
       });
     });
@@ -47,7 +53,7 @@ export function requestGoogleToken(openBrowser: (url: string) => void, lang: Lan
     server.on('error', reject);
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address() as AddressInfo;
-      openBrowser(`${webOrigin}/#/conectar?port=${port}&state=${state}&lang=${lang}`);
+      openBrowser(`${webOrigin}/#/conectar?port=${port}&state=${state}&lang=${lang}${purpose === 'delete' ? '&para=borrar' : ''}`);
     });
   });
 }

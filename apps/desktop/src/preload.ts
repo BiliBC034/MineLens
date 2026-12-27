@@ -22,6 +22,7 @@ const bridge = {
   setting: call('setting'),
   connect: call('connect'),
   disconnect: call('disconnect'),
+  deleteAccount: call('deleteAccount'),
   installAi: call('installAi'),
   removeWriter: call('removeWriter'),
   installUpdate: call('installUpdate'),

@@ -66,6 +66,8 @@ export interface Bridge {
   setting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void>;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
+  /** Everything in the cloud and the account. Asks Google who it is first, in the browser. */
+  deleteAccount(): Promise<void>;
   installAi(): Promise<void>;
   /** Deletes the describing model. Only does it while descriptions are off. */
   removeWriter(): Promise<void>;

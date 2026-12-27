@@ -6,9 +6,12 @@ import {
   browserLocalPersistence,
   browserPopupRedirectResolver,
   connectAuthEmulator,
+  deleteUser,
   GoogleAuthProvider,
   indexedDBLocalPersistence,
   initializeAuth,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   signInWithCredential,
   signInWithPopup,
   signOut,
@@ -19,8 +22,10 @@ import {
   connectFirestoreEmulator,
   doc,
   getDoc,
+  getDocs,
   initializeFirestore,
   onSnapshot,
+  limit,
   orderBy,
   persistentLocalCache,
   persistentMultipleTabManager,
@@ -28,6 +33,7 @@ import {
   setDoc,
   writeBatch,
 } from 'firebase/firestore';
+import { FORGET } from './forget.ts';
 import type { Source } from './source.ts';
 
 const app = initializeApp(firebaseConfig);
@@ -55,18 +61,27 @@ if (native) {
   );
 }
 
+async function nativeCredential() {
+  const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+  const { credential } = await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true });
+  if (!credential?.idToken) throw new Error('Google no ha devuelto la credencial.');
+  return credential.idToken;
+}
+
+function googleProvider() {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return provider;
+}
+
 /** Signs in and returns Google's own token, which the desktop app needs to open its session. */
 export async function signInWithGoogle(): Promise<string | null> {
   if (native) {
-    const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
-    const { credential } = await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true });
-    if (!credential?.idToken) throw new Error('Google no ha devuelto la credencial.');
-    await signInWithCredential(auth, GoogleAuthProvider.credential(credential.idToken));
-    return credential.idToken;
+    const idToken = await nativeCredential();
+    await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+    return idToken;
   }
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  const result = await signInWithPopup(auth, provider);
+  const result = await signInWithPopup(auth, googleProvider());
   return GoogleAuthProvider.credentialFromResult(result)?.idToken ?? null;
 }
 
@@ -76,6 +91,35 @@ export async function leave() {
     await FirebaseAuthentication.signOut();
   }
   await signOut(auth);
+}
+
+/** Signs out and leaves nothing behind on this device. The rest happens on the way back in, when nothing is in use. */
+export async function forget() {
+  await leave();
+  localStorage.setItem(FORGET, '1');
+  location.reload();
+}
+
+/** Every picture and world in the cloud, then the account itself, then what this device remembers. */
+export async function deleteAccount() {
+  const user = auth.currentUser!;
+  // Firebase only lets go of an account whose owner has just proved who they are.
+  if (native) await reauthenticateWithCredential(user, GoogleAuthProvider.credential(await nativeCredential()));
+  else await reauthenticateWithPopup(user, googleProvider());
+  for (const name of ['shots', 'worlds']) {
+    for (;;) {
+      const { docs } = await getDocs(query(collection(db, 'users', user.uid, name), limit(200)));
+      if (!docs.length) break;
+      const batch = writeBatch(db);
+      for (const d of docs) {
+        batch.delete(d.ref);
+        if (name === 'shots') batch.delete(doc(db, 'users', user.uid, 'images', d.id));
+      }
+      await batch.commit();
+    }
+  }
+  await deleteUser(user);
+  await forget();
 }
 
 type CloudShot = Shot & { thumb?: Bytes };

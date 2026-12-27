@@ -55,6 +55,8 @@ for (const scale of [1, 2, 3, 4, 5]) {
       y: 87,
       z: -567.891,
       facing: 'south',
+      yaw: 2.2,
+      pitch: 56.4,
       dimension: 'overworld',
       gameVersion: '26.1.2',
     });
@@ -83,6 +85,8 @@ test('reads the panels of 26.4, with three shades of grey in one line', () => {
     y: 64.38731,
     z: 100458.619,
     facing: 'east',
+    yaw: -56.7,
+    pitch: 13.5,
     dimension: 'overworld',
     gameVersion: '26.4.1',
   });
@@ -95,4 +99,10 @@ test('reads white HUD text and falls back to the Block line', () => {
 test('returns null when there are no coordinates', () => {
   assert.equal(readF3(render(['Saved screenshot as 2026-08-30_12.55.13.png'], 3, 0xff, false)), null);
   assert.equal(parseF3(['Minecraft 26.1.2']), null);
+  const look = parseF3(['XYZ: 1.5 / 2.0 / 3.5', 'Facing: north (Towards negative Z) (-154.8 / 23.7)'])!;
+  assert.deepEqual([look.facing, look.yaw, look.pitch], ['north', -154.8, 23.7]);
+  const target = (...lines: string[]) => parseF3(['XYZ: 1.5 / 2.0 / 3.5', ...lines])?.target;
+  assert.equal(target('Targeted Block: 1, 2, 3', 'minecraft:deepslate_diamond_ore', '#minecraft:mineable/pickaxe'), 'diamond_ore');
+  assert.equal(target('Targeted Entity', 'minecraft:creeper'), 'creeper');
+  assert.equal(target('minecraft:stone', 'Biome: minecraft:plains', 'minecraft:overworld FC: 0', '#minecraft:coal_ore'), undefined);
 });

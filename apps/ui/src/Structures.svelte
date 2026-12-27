@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { type Place, STRUCTURES, type StructureId, type World } from '@minelens/core';
-  import StructureIcon from './StructureIcon.svelte';
+  import { FINDS, type Place, STRUCTURES, type SightId, type World, sightName } from '@minelens/core';
+  import SightIcon from './SightIcon.svelte';
   import { blocks, dimensionName, shortDay } from './lib/format.ts';
   import { t, tx } from './lib/i18n.svelte.ts';
   import type { Source } from './lib/source.ts';
@@ -24,8 +24,8 @@
   const names = $derived(new Map(worlds.map((w) => [w.id, w.name])));
   const shown = $derived(places.filter((p) => !world || (p.worldId ?? '-') === world));
   const groups = $derived(
-    (Object.keys(STRUCTURES) as StructureId[])
-      .map((id) => ({ id, places: shown.filter((p) => p.structure === id) }))
+    ([...Object.keys(STRUCTURES), ...Object.keys(FINDS)] as SightId[])
+      .map((id) => ({ id, places: shown.filter((p) => p.what === id) }))
       .filter((g) => g.places.length),
   );
 </script>
@@ -48,8 +48,8 @@
     {#each groups as g (g.id)}
       <section>
         <header>
-          <StructureIcon id={g.id} size={48} />
-          <h2>{tx(STRUCTURES[g.id].name)}</h2>
+          <SightIcon id={g.id} size={48} />
+          <h2>{tx(sightName(g.id))}</h2>
           <p class="dim">{t('placesCount', { n: g.places.length })}</p>
         </header>
         <ul>

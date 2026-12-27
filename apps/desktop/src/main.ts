@@ -346,6 +346,16 @@ handle('connect', async () => {
   statusChanged();
 });
 handle('disconnect', signOut);
+handle('deleteAccount', async () => {
+  if (!cloud) return;
+  const { uid } = cloud.session;
+  const session = await signInWithGoogle(await requestGoogleToken((url) => void shell.openExternal(url), language(), 'delete'));
+  if (session.uid !== uid) throw new Error(t('deleteOther'));
+  // Signed out first, so that nothing is uploaded while it is being deleted.
+  signOut();
+  await new Cloud(session).deleteAccount();
+  showWindow();
+});
 handle('installAi', () => void installAi());
 handle('removeWriter', async () => {
   if (config.data.captions) return;

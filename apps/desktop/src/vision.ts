@@ -2,8 +2,12 @@ import {
   type Decision,
   DECISIONS,
   type DecisionSpec,
+  FINDS,
+  type FindGroup,
+  isFind,
   isStructure,
   type Lang,
+  possibleFinds,
   possibleStructures,
   type Shot,
   STRUCTURES,
@@ -18,6 +22,7 @@ import type { Engine } from './engine.ts';
 /** Intern-Decision's own prompt, word for word: huggingface.co/internlm/Intern-Decision-2B, inference.py. */
 const SYSTEM =
   'You are a careful decision assistant. Use the state and decision schema in the user message to make the requested decisions. For every field, choose exactly one answer symbol (e.g. A, B, C, ...) from its listed options and return one valid JSON object mapping each field name to its chosen symbol. Use the field names and symbols exactly as given. Do not include explanations, Markdown, or extra text.';
+/** The model takes a small letter for its capital, so the options that matter have to fit in the first 26. */
 const SYMBOLS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 /** The model's published calibration. */
 const TEMPERATURE = 2.1005;
@@ -26,6 +31,14 @@ const SURE = 0.5;
 const SURE_WITH_SEED = 0.4;
 /** Below this it is not even worth suggesting. */
 const POSSIBLE = 0.05;
+/** The same two limits for ores, mobs and spawners, measured on 245 labelled pictures. */
+const SEEN = 0.45;
+const SEEN_STRICT = 0.75;
+const GLIMPSED = 0.25;
+/** Found under ground: by daylight, something else is nearly always being mistaken for them. */
+const BURIED = new Set(['spawner', 'diamond_ore', 'redstone_ore', 'lapis_ore', 'gold_ore']);
+/** Any dark corner of the Nether looks like it has some. */
+const COMMONPLACE = new Set(['nether_gold_ore']);
 
 export interface Question {
   key: string;
@@ -42,6 +55,8 @@ export interface Views {
 export interface Analysis {
   tags: Record<string, Decision>;
   maybe: string[];
+  finds: Decision[];
+  maybeFinds: string[];
 }
 
 /** Every question about a picture in one reading: the answers are the probabilities of each option's symbol. */
@@ -90,6 +105,96 @@ export function questionsFor(shot: Shot): Question[] {
   ];
 }
 
+type Option = Question['options'][number];
+
+/** One question per group, with the things most easily taken for a find among the options. */
+const FIND_QUESTIONS: Record<FindGroup, { question: string; none: string; others?: Option[] }> = {
+  block: {
+    question: 'Which special block can be seen in this Minecraft screenshot?',
+    none: 'none of these, only ordinary blocks',
+    others: [
+      ['chest', 'a chest or a barrel'],
+      ['light', 'a torch, lantern, lamp or glowstone'],
+      ['lava', 'lava or magma'],
+      ['portal', 'purple portal or obsidian'],
+      ['redstone', 'a redstone block or machine'],
+    ],
+  },
+  ore: {
+    question: 'Which ore can be seen in this Minecraft screenshot?',
+    none: 'no ore, only plain stone, deepslate, netherrack or terrain',
+    others: [
+      ['solid', 'a solid block of one colour, such as sponge, gold, redstone or lapis block'],
+      ['mushroom', 'red mushrooms, red leaves or nether wart'],
+      ['copper', 'copper blocks, bricks or terracotta in a building'],
+      ['fire', 'lava, fire or glowing lights'],
+    ],
+  },
+  land: { question: 'Which animal can be seen in this Minecraft screenshot?', none: 'no animal in view' },
+  water: { question: 'Which water animal can be seen in this Minecraft screenshot?', none: 'no water animal in view' },
+  people: {
+    question: 'Which villager, illager or golem can be seen in this Minecraft screenshot?',
+    none: 'nobody in view',
+    others: [
+      ['player', 'a player with a human skin'],
+      ['stand', 'an armor stand or a statue'],
+    ],
+  },
+  monster: { question: 'Which monster can be seen in this Minecraft screenshot?', none: 'no monster in view' },
+};
+
+const describeFind = (id: string): Option => [id, (isFind(id) && FINDS[id].prompt) || id];
+
+/** What could be in the picture, asked in groups small enough for one letter per option. */
+export function findQuestions(shot: Shot): Question[] {
+  return (Object.keys(FIND_QUESTIONS) as FindGroup[]).flatMap((key) => {
+    const ids = possibleFinds(key, shot.dimension);
+    const { question, none, others = [] } = FIND_QUESTIONS[key];
+    return ids.length ? [{ key, question, options: [['none', none], ...ids.map(describeFind), ...others] }] : [];
+  });
+}
+
+/**
+ * Each group offers its two best, and they compete in one last question. On its own a group nearly always finds a
+ * lookalike; put side by side with the real thing, the lookalike loses.
+ */
+async function findAll(engine: Engine, views: Views, shot: Shot, daylight: boolean): Promise<Pick<Analysis, 'finds' | 'maybeFinds'>> {
+  const looks = [views.whole, views.centre];
+  const both = async (questions: Question[]) => {
+    const answers: Record<string, Decision[]>[] = [];
+    for (const jpeg of looks) answers.push(await ask(engine, jpeg, questions));
+    return questions.map((q) => average(answers[0][q.key], answers[1][q.key]));
+  };
+  const first = new Map(
+    (await both(findQuestions(shot))).flatMap((odds) =>
+      odds
+        .filter((o) => isFind(o.value) && o.p >= 0.1)
+        .slice(0, 2)
+        .map((o) => [o.value, o.p]),
+    ),
+  );
+  if (!first.size) return { finds: [], maybeFinds: [] };
+  const [last] = await both([
+    {
+      key: 'subject',
+      question: 'Which of these can clearly be seen in this Minecraft screenshot?',
+      options: [['none', 'none of these, only terrain, plants, buildings or plain blocks'], ...[...first.keys()].map(describeFind)],
+    },
+  ]);
+  const odds = last
+    .filter((o) => first.has(o.value))
+    .map((o) => ({ value: o.value, p: round(Math.sqrt(o.p * first.get(o.value)!)) }))
+    .sort((a, b) => b.p - a.p);
+  const sure = (o: Decision) => o.p >= (COMMONPLACE.has(o.value) || (daylight && BURIED.has(o.value)) ? SEEN_STRICT : SEEN);
+  return {
+    finds: odds.filter(sure),
+    maybeFinds: odds
+      .filter((o) => !sure(o) && o.p >= GLIMPSED)
+      .map((o) => o.value)
+      .slice(0, 3),
+  };
+}
+
 const round = (p: number) => Math.round(p * 1000) / 1000;
 
 export async function decideAll(engine: Engine, views: Views, shot: Shot, world?: World): Promise<Analysis> {
@@ -104,7 +209,11 @@ export async function decideAll(engine: Engine, views: Views, shot: Shot, world?
   }
   const { sure, maybe } = weighStructure(average(answers.structure, closer.structure), shot, world);
   if (sure) tags.structure = sure;
-  return { tags, maybe };
+  const seen = await findAll(engine, views, shot, ['day', 'sunset'].includes(tags.sky?.value));
+  // The two kinds of spawner look the same to the model, but only one of them is in trial chambers.
+  const trial = tags.structure?.value === 'trial_chambers';
+  const kind = (id: string) => (trial && id === 'spawner' ? 'trial_spawner' : id);
+  return { tags, maybe, finds: seen.finds.map((f) => ({ ...f, value: kind(f.value) })), maybeFinds: seen.maybeFinds.map(kind) };
 }
 
 function average(a: Decision[], b: Decision[]): Decision[] {

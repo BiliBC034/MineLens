@@ -14,9 +14,9 @@ import type { Worlds } from './worlds.ts';
 
 const RETRY_MS = 60_000;
 /** Raise it when the questions or the model change, and every picture is looked at again. */
-const ANALYSIS = 2;
+const ANALYSIS = 3;
 /** The same for reading the F3 screen and the game's logs. */
-const READER = 2;
+const READER = 3;
 
 export interface PipelineOptions {
   library: Library;
@@ -176,7 +176,7 @@ export class Pipeline {
     fs.mkdirSync(this.o.thumbDir, { recursive: true });
     fs.writeFileSync(path.join(this.o.thumbDir, `${id}.webp`), thumb);
     const world = await worldFor(file, takenAt);
-    if (world) this.o.worlds.detect(world);
+    if (world) this.o.worlds.detect({ version: f3?.gameVersion, ...world });
     const entry: Entry = { id, file: name, takenAt, width, height, ...f3, world: world?.name, path: file, stamp, reader: READER };
     this.o.library.put(entry);
     if (this.started) this.o.onNewShot(entry);
@@ -188,10 +188,11 @@ export class Pipeline {
       if (e.reader === READER || e.deleted) continue;
       this.set('importing');
       const world = await worldFor(e.path, e.takenAt);
-      if (world) this.o.worlds.detect(world);
-      else if (e.world) this.o.worlds.detect({ name: e.world });
-      const f3 = e.x === undefined && fs.existsSync(e.path) ? (await decode(fs.readFileSync(e.path))).f3 : null;
-      const found = { ...(world && { world: world.name }), ...f3 };
+      if (world) this.o.worlds.detect({ version: e.gameVersion, ...world });
+      else if (e.world) this.o.worlds.detect({ name: e.world, version: e.gameVersion });
+      const f3 = fs.existsSync(e.path) ? (await decode(fs.readFileSync(e.path))).f3 : null;
+      // Coordinates it already had may have been corrected by hand since.
+      const found = { ...(world && { world: world.name }), ...(e.x === undefined ? f3 : f3 && { yaw: f3.yaw, pitch: f3.pitch, target: f3.target }) };
       const news = Object.keys(found).length > 0 && e.uploaded;
       this.o.library.patch(e.id, { ...found, reader: READER, ...(news && { uploaded: 'base' }) });
     }
@@ -208,8 +209,8 @@ export class Pipeline {
   private async think() {
     const news = (e: Entry) => e.uploaded && { uploaded: 'base' as const };
     await this.each(this.needsTags, { analysis: ANALYSIS }, this.decider, async (e, views) => {
-      const { tags, maybe } = await decideAll(this.decider, views, e, this.o.worlds.get(worldIdOf(e)));
-      this.o.library.patch(e.id, { tags, maybe, analysis: ANALYSIS, ...news(e) });
+      const seen = await decideAll(this.decider, views, e, this.o.worlds.get(worldIdOf(e)));
+      this.o.library.patch(e.id, { ...seen, analysis: ANALYSIS, ...news(e) });
     });
     this.decider.stop();
     await this.each(this.needsCaption, { captioned: true }, this.writer, async (e, views) => {
@@ -330,6 +331,6 @@ export class Pipeline {
 
 /** What the computer found out about a shot, and may leave it: no local paths, no bookkeeping, no user edits. */
 export function shared(e: Entry): Shot {
-  const { id, file, takenAt, width, height, x, y, z, facing, dimension, biome, gameVersion, world, tags, maybe, caption } = e;
-  return { id, file, takenAt, width, height, x, y, z, facing, dimension, biome, gameVersion, world, tags, maybe, caption };
+  const { id, file, takenAt, width, height, x, y, z, facing, yaw, pitch, dimension, biome, gameVersion, target, world, tags, maybe, finds, maybeFinds, caption } = e;
+  return { id, file, takenAt, width, height, x, y, z, facing, yaw, pitch, dimension, biome, gameVersion, target, world, tags, maybe, finds, maybeFinds, caption };
 }

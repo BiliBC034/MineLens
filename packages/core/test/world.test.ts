@@ -14,6 +14,16 @@ import {
   nearestCandidate,
   parseSeed,
   possibleStructures,
+  Explored,
+  FINDS,
+  type SightId,
+  biomeOf,
+  biomesSeen,
+  glimpseOf,
+  glimpses,
+  findsOf,
+  possibleFinds,
+  sightSvg,
   structureOf,
   worldIdFor,
   worldIdOf,
@@ -133,6 +143,16 @@ test('what the user says wins over the model', () => {
   assert.equal(structureOf(shot('a', seen('igloo'))), 'igloo');
   assert.equal(structureOf(shot('a', { ...seen('igloo'), structure: 'village' })), 'village');
   assert.equal(structureOf(shot('a', { ...seen('igloo'), structure: 'none' })), undefined);
+  const model = { target: 'diamond_ore', finds: [{ value: 'cow', p: 0.9 }, { value: 'diamond_ore', p: 0.6 }, { value: 'unicorn', p: 1 }] };
+  assert.deepEqual(findsOf(shot('a', model)), ['diamond_ore', 'cow']);
+  assert.deepEqual(findsOf(shot('a', { ...model, found: ['pig'] })), ['pig']);
+  assert.deepEqual(findsOf(shot('a', { ...model, found: [] })), []);
+  const world: World = { id: 'w', name: 'w', seed: String(SEED), version: '26.1.2', editedAt: 0 };
+  const here = { x: -667.4, y: 63, z: 5340.2, dimension: 'overworld' };
+  assert.equal(biomeOf(shot('a', here), world), 'frozen_river');
+  assert.equal(biomeOf(shot('a', { ...here, biome: 'desert' }), world), 'desert');
+  assert.equal(biomeOf(shot('a', { ...here, biome: '' }), world), 'frozen_river');
+  assert.equal(biomeOf(shot('a', here)), undefined);
   assert.equal(worldIdOf(shot('a', { world: 'pruebas' })), worldIdFor('pruebas'));
   assert.equal(worldIdOf(shot('a', { world: 'pruebas', worldId: 'mine' })), 'mine');
   assert.equal(worldIdOf(shot('a', { world: 'pruebas', worldId: '' })), undefined);
@@ -159,6 +179,47 @@ test('several pictures of one structure are one place, pinned where the seed put
   assert.equal(places[0].seed, undefined);
 });
 
+test('a picture shows the ground ahead of the player, with all its biomes', () => {
+  const at = { x: 0, y: 70, z: 0, dimension: 'overworld', width: 1920, height: 1080 };
+  const north = glimpseOf(shot('a', { ...at, yaw: 180, pitch: 0 }))!;
+  assert.ok(glimpses(north, 0, -200) && glimpses(north, 100, -150) && glimpses(north, 0, 30));
+  assert.ok(!glimpses(north, 0, 200) && !glimpses(north, 200, -20) && !glimpses(north, 0, -400));
+  const west = glimpseOf(shot('a', { ...at, facing: 'west' }))!;
+  assert.ok(glimpses(west, -200, 0) && !glimpses(west, 200, 0));
+  // Straight down from high up, and in a cave, only what is close.
+  assert.ok(glimpseOf(shot('a', { ...at, y: 160, yaw: 0, pitch: 90 }))!.far < 80);
+  assert.equal(glimpseOf(shot('a', { ...at, y: -40, yaw: 0 }))!.far, 0);
+  assert.equal(glimpseOf(shot('a', { ...at, yaw: 0, tags: { sky: { value: 'none', p: 1 } } }))!.far, 0);
+  assert.equal(glimpseOf(shot('a', {})), null);
+
+  const world: World = { id: 'w', name: 'w', seed: String(SEED), version: '26.4.1', editedAt: 0 };
+  const seen = biomesSeen(shot('a', { ...at, x: 1648, y: 102, z: 100586, yaw: 146, pitch: 53 }), world);
+  assert.ok(seen.includes('savanna') && seen.includes('plains'), String(seen));
+  assert.deepEqual(biomesSeen(shot('a', at)), []);
+
+  // Seeing a bit of a biome uncovers all of that patch, but not another patch of the same biome, nor its neighbours.
+  const map = biomeMap(SEED, 'overworld', '26.4.1')!;
+  const savanna = map.names.indexOf('savanna');
+  const found = Explored.from([{ x: 1640, z: 100600, near: 12, far: 0, angle: 0, half: 0 }], map);
+  assert.equal(found.size, 1);
+  assert.ok(found.has(1640, 100600, savanna) && found.has(1545, 100458, savanna));
+  assert.ok(!found.has(1816, 100584, map.names.indexOf('plains')));
+});
+
+test('one picture can pin several things', () => {
+  const at = (x: number, z: number) => ({ dimension: 'overworld', x, y: -50, z });
+  const places = findPlaces(
+    [
+      shot('a', { ...seen('mineshaft'), ...at(0, 0), found: ['spawner', 'cave_spider'], takenAt: 2 }),
+      shot('b', { ...at(10, 5), found: ['spawner'], takenAt: 1 }),
+      shot('c', { ...at(40, 0), found: ['spawner'] }),
+    ],
+    [],
+  );
+  assert.deepEqual(places.map((p) => [p.what, p.shots.length]), [['mineshaft', 1], ['spawner', 2], ['cave_spider', 1], ['spawner', 1]]);
+  assert.equal(new Set(places.map((p) => p.id)).size, places.length);
+});
+
 test('small things that would be annoying to get wrong', () => {
   assert.ok(!possibleStructures('overworld', '1.21.4').includes('abandoned_camp'));
   assert.ok(possibleStructures('the_nether').includes('nether_portal'));
@@ -168,5 +229,9 @@ test('small things that would be annoying to get wrong', () => {
   const url = chunkbaseUrl({ id: 'w', name: 'w', seed: '-1', version: '26.4.1', editedAt: 0 }, 'the_nether', 10.4, -3);
   assert.equal(url, 'https://www.chunkbase.com/apps/seed-map#seed=-1&platform=java_26_4&dimension=nether&x=10&z=-3&zoom=0.5');
   for (const d of ['overworld', 'the_nether', 'the_end']) for (const b of biomeMap(1n, d, '26.4.1')!.names) assert.notEqual(biomeName(b, 'es'), b);
+  // One letter per option, and the model mixes up capitals and small letters.
+  for (const group of ['block', 'ore', 'land', 'water', 'people', 'monster'] as const) for (const d of ['overworld', 'the_nether', 'the_end', undefined]) assert.ok(possibleFinds(group, d).length <= 25, group);
+  assert.equal(Object.values(FINDS).filter((f) => f.kind === 'mob').length, 89);
+  for (const id of [...Object.keys(STRUCTURES), ...Object.keys(FINDS)]) assert.match(sightSvg(id as SightId), /^<svg.*<rect.*<\/svg>$/);
   for (const [id, s] of Object.entries(STRUCTURES)) assert.ok(s.name.es && s.name.en && s.icon.length > 5, id);
 });

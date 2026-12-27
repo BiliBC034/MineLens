@@ -1,7 +1,7 @@
 <script lang="ts">
   import { STRUCTURES, type StructureId } from '@minelens/core';
   import LangSwitch from './LangSwitch.svelte';
-  import StructureIcon from './StructureIcon.svelte';
+  import SightIcon from './SightIcon.svelte';
   import { t } from './lib/i18n.svelte.ts';
 
   let { full = false }: { full?: boolean } = $props();
@@ -29,7 +29,7 @@
 
 <div class={['sign', { full }]}>
   <div class="wall" aria-hidden="true">
-    {#each icons as id (id)}<StructureIcon {id} size={36} />{/each}
+    {#each icons as id (id)}<SightIcon {id} size={36} />{/each}
   </div>
   <div class="body">
     {#if full}<p class="pixel logo">MineLens</p>{/if}

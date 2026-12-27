@@ -194,9 +194,9 @@ export function possibleStructures(dimension?: string, version?: string): Struct
   });
 }
 
-/** The icon as SVG markup, with a dark outline around it so it reads on any background. */
-export function structureSvg(id: StructureId): string {
-  const rects = STRUCTURES[id].icon.map((r) => {
+/** 16×16 pixel art as SVG markup. */
+export function pixelSvg(icon: string[]): string {
+  const rects = icon.map((r) => {
     const [fill, x, y, w, h] = r.split(' ');
     return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#${fill}"/>`;
   });

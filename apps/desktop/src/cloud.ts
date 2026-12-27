@@ -94,7 +94,8 @@ export class Cloud {
       { grant_type: 'refresh_token', refresh_token: this.session.refreshToken },
     );
     this.token = r.id_token;
-    this.expires = Date.now() + Number(r.expires_in) * 1000;
+    // They last an hour, but asking again soon is how a computer learns that the account has been deleted.
+    this.expires = Date.now() + Math.min(Number(r.expires_in), 600) * 1000;
     return this.token;
   }
 
@@ -128,6 +129,28 @@ export class Cloud {
   async pushWorld(world: World) {
     const fields = encodeFields(world);
     await this.commit([{ update: { name: this.name('worlds', world.id), fields } }]);
+  }
+
+  /** Every picture and world in the cloud, and then the account itself. Google must have confirmed who it is just before. */
+  async deleteAccount() {
+    for (const collectionId of ['shots', 'worlds'] as const) {
+      for (;;) {
+        const rows = await post<{ document?: { name: string } }[]>(
+          `${FIRESTORE}/users/${this.session.uid}:runQuery`,
+          { structuredQuery: { select: { fields: [{ fieldPath: '__name__' }] }, from: [{ collectionId }], limit: 200 } },
+          await this.auth(),
+        );
+        const ids = rows.flatMap((r) => (r.document ? [r.document.name.split('/').at(-1)!] : []));
+        if (!ids.length) break;
+        await this.commit(
+          ids.flatMap((id) => [
+            { delete: this.name(collectionId, id) },
+            ...(collectionId === 'shots' ? [{ delete: this.name('images', id) }] : []),
+          ]),
+        );
+      }
+    }
+    await post(`https://identitytoolkit.googleapis.com/v1/accounts:delete?key=${apiKey}`, { idToken: await this.auth() });
   }
 
   editsSince(time: number) {

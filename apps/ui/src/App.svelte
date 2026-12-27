@@ -200,7 +200,7 @@
     {/if}
 
     <main bind:this={main}>
-      {#if status?.writer.offer}
+      {#if view === 'captures' && status?.writer.offer}
         <aside class="offer" aria-labelledby="offer">
           <div>
             <h2 id="offer">{t('offerTitle')}</h2>

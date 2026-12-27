@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { type StructureId, structureSvg } from '@minelens/core';
+  import { type SightId, sightSvg } from '@minelens/core';
 
-  let { id, size = 32 }: { id: StructureId; size?: number } = $props();
+  let { id, size = 32 }: { id: SightId; size?: number } = $props();
 </script>
 
 <!-- Our own drawings, from the catalogue: nothing here comes from a user. -->
-<span class="icon" style:width="{size}px" style:height="{size}px" aria-hidden="true">{@html structureSvg(id)}</span>
+<span class="icon" style:width="{size}px" style:height="{size}px" aria-hidden="true">{@html sightSvg(id)}</span>
 
 <style>
   .icon {
