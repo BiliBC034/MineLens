@@ -34,7 +34,7 @@ import { GameWatcher } from './game.ts';
 import { Installer } from './installer.ts';
 import { type Entry, Library } from './library.ts';
 import { requestGoogleToken } from './link.ts';
-import { MODEL_FILES } from './models.ts';
+import { DECIDER_FILES, sizeOf, WRITER_FILES } from './models.ts';
 import { Pipeline, shared } from './pipeline.ts';
 import { listSaves } from './saves.ts';
 import { selfTest } from './selftest.ts';
@@ -62,6 +62,7 @@ const config = new JsonFile(path.join(data, 'config.json'), {
   autostart: true,
   openWithGame: false,
   notify: true,
+  captions: true,
   language: '' as Settings['language'] | '',
   /** Left by an update that restarts the app: whether to show the window, and until when that matters. */
   restart: { attended: false, until: 0 },
@@ -81,9 +82,16 @@ let downloading = false;
 let aiError = '';
 let quitting = false;
 
-const installer = new Installer(path.join(data, 'models'), (fraction) => {
-  aiProgress = fraction;
-  statusChanged();
+/** The decision model always; the describing one only if it is wanted. */
+const wantedModels = () => (config.data.captions ? [...DECIDER_FILES, ...WRITER_FILES] : DECIDER_FILES);
+const installer = new Installer({
+  modelDir: path.join(data, 'models'),
+  wanted: wantedModels,
+  onProgress: (fraction) => {
+    aiProgress = fraction;
+    statusChanged();
+  },
+  onFile: () => pipeline.kick(),
 });
 
 const updates = new Updates(
@@ -99,6 +107,7 @@ const pipeline = new Pipeline({
   library,
   worlds,
   language,
+  captions: () => config.data.captions,
   installer,
   binDir: path.join(resources, 'llama'),
   modelDir: path.join(data, 'models'),
@@ -138,7 +147,7 @@ const game = new GameWatcher(
 );
 
 function status(): Status {
-  const { autostart, openWithGame, notify } = config.data;
+  const { autostart, openWithGame, notify, captions } = config.data;
   return {
     game: game.isRunning,
     busy: pipeline.busy,
@@ -146,11 +155,14 @@ function status(): Status {
     unsynced: library.all().filter((e) => !e.deleted && !e.uploaded).length,
     error: aiError || pipeline.error,
     folders: pipeline.folders,
-    ai: installer.isInstalled ? 'ready' : downloading ? 'downloading' : 'missing',
+    ai: installer.isComplete ? 'ready' : downloading ? 'downloading' : 'missing',
+    aiCanDecide: installer.has(DECIDER_FILES),
+    aiCanWrite: captions && installer.has(WRITER_FILES),
+    writer: { size: sizeOf(WRITER_FILES), onDisk: installer.hasSome(WRITER_FILES) },
     aiProgress,
-    aiSize: MODEL_FILES.reduce((n, f) => n + f.size, 0),
+    aiSize: installer.size,
     account: cloud?.session.email ?? null,
-    settings: { autostart, openWithGame, notify, language: language() },
+    settings: { autostart, openWithGame, notify, captions, language: language() },
     version: app.getVersion(),
     platform:
       process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : process.env.APPIMAGE ? 'appimage' : 'deb',
@@ -215,7 +227,7 @@ function signOut() {
 }
 
 async function installAi() {
-  if (installer.isInstalled || downloading) return;
+  if (installer.isComplete || downloading) return;
   downloading = true;
   aiError = '';
   statusChanged();
@@ -228,6 +240,16 @@ async function installAi() {
   } finally {
     downloading = false;
     statusChanged();
+  }
+}
+
+function captionsChanged() {
+  installer.refresh();
+  if (config.data.captions) {
+    void installAi();
+    pipeline.kick();
+  } else {
+    pipeline.stopWriter();
   }
 }
 
@@ -300,9 +322,10 @@ handle('setting', (key: keyof Settings, value: Settings[keyof Settings]) => {
     if (typeof value !== 'string' || !(value in LANGS)) return;
     config.data.language = value;
     createTrayMenu();
-  } else if (['autostart', 'openWithGame', 'notify'].includes(key)) {
+  } else if (['autostart', 'openWithGame', 'notify', 'captions'].includes(key)) {
     config.data[key] = value === true;
     if (key === 'autostart') setAutostart(config.data.autostart);
+    if (key === 'captions') captionsChanged();
   }
   config.save();
   statusChanged();
@@ -319,6 +342,12 @@ handle('connect', async () => {
 });
 handle('disconnect', signOut);
 handle('installAi', () => void installAi());
+handle('removeWriter', async () => {
+  if (config.data.captions) return;
+  pipeline.stopWriter();
+  await installer.remove(WRITER_FILES);
+  statusChanged();
+});
 handle('installUpdate', () => updates.install(true));
 handle('uninstall', leave);
 handle('addFolder', async () => {

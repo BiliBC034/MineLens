@@ -7,7 +7,7 @@ import { findScreenshotFolders } from './folders.ts';
 import { cloudCopy, decode, modelViews, readFinishedPng } from './images.ts';
 import type { Installer } from './installer.ts';
 import type { Entry, Library } from './library.ts';
-import { MODELS } from './models.ts';
+import { DECIDER_FILES, MODELS, WRITER_FILES } from './models.ts';
 import { decideAll, describe, type Views } from './vision.ts';
 import { worldFor } from './saves.ts';
 import type { Worlds } from './worlds.ts';
@@ -22,7 +22,9 @@ export interface PipelineOptions {
   library: Library;
   worlds: Worlds;
   language: () => Lang;
-  installer: Installer;
+  /** Whether the user wants a description of each picture. */
+  captions: () => boolean;
+  installer: Pick<Installer, 'has'>;
   binDir: string;
   modelDir: string;
   thumbDir: string;
@@ -64,8 +66,7 @@ export class Pipeline {
   }
 
   get pending() {
-    const ai = this.o.installer.isInstalled ? this.o.library.all().filter((e) => this.needsAi(e)).length : 0;
-    return this.files.size + ai;
+    return this.files.size + this.o.library.all().filter((e) => this.needsTags(e) || this.needsCaption(e)).length;
   }
 
   /** Looks for screenshot folders and files that are new since the last time. */
@@ -196,26 +197,35 @@ export class Pipeline {
     }
   }
 
-  private needsAi(e: Entry) {
-    if (e.deleted || (e.analysis === ANALYSIS && e.captioned)) return false;
-    return this.gameSince === null || e.takenAt >= this.gameSince;
+  private canWait(e: Entry) {
+    return e.deleted || (this.gameSince !== null && e.takenAt < this.gameSince);
   }
+
+  private needsTags = (e: Entry) => e.analysis !== ANALYSIS && !this.canWait(e) && this.o.installer.has(DECIDER_FILES);
+  private needsCaption = (e: Entry) => !e.captioned && !this.canWait(e) && this.o.captions() && this.o.installer.has(WRITER_FILES);
 
   /** The decision model goes over every waiting picture first, then Qwen, so that only one is in memory. */
   private async think() {
-    if (!this.o.installer.isInstalled) return;
-    await this.each((e) => e.analysis !== ANALYSIS, this.decider, async (e, views) => {
+    const news = (e: Entry) => e.uploaded && { uploaded: 'base' as const };
+    await this.each(this.needsTags, { analysis: ANALYSIS }, this.decider, async (e, views) => {
       const { tags, maybe } = await decideAll(this.decider, views, e, this.o.worlds.get(worldIdOf(e)));
-      this.o.library.patch(e.id, { tags, maybe, analysis: ANALYSIS, ...(e.uploaded && { uploaded: 'base' }) });
+      this.o.library.patch(e.id, { tags, maybe, analysis: ANALYSIS, ...news(e) });
     });
     this.decider.stop();
-    await this.each((e) => !e.captioned, this.writer, async (e, views) => {
-      this.o.library.patch(e.id, { caption: await describe(this.writer, views.whole, e, this.o.language()), captioned: true });
+    await this.each(this.needsCaption, { captioned: true }, this.writer, async (e, views) => {
+      const caption = await describe(this.writer, views.whole, e, this.o.language());
+      this.o.library.patch(e.id, { caption, captioned: true, ...news(e) });
     });
     this.writer.stop();
   }
 
-  private async each(filter: (e: Entry) => boolean, engine: Engine, work: (e: Entry, views: Views) => Promise<void>) {
+  /** Frees the describing model's file, half way through a picture if need be. */
+  stopWriter() {
+    this.writer.stop();
+  }
+
+  /** `giveUp` is what marks a picture as done when it cannot be. */
+  private async each(needs: (e: Entry) => boolean, giveUp: Partial<Entry>, engine: Engine, work: (e: Entry, views: Views) => Promise<void>) {
     for (;;) {
       if (this.files.size) {
         await this.importFiles();
@@ -223,7 +233,7 @@ export class Pipeline {
       }
       const next = this.o.library
         .all()
-        .filter((e) => this.needsAi(e) && filter(e))
+        .filter(needs)
         .sort((a, b) => b.takenAt - a.takenAt)[0];
       if (!next) return;
       this.set('thinking');
@@ -232,17 +242,22 @@ export class Pipeline {
       try {
         png = await readFinishedPng(next.path);
       } catch {
-        this.o.library.patch(next.id, { analysis: ANALYSIS, captioned: true });
+        this.o.library.patch(next.id, giveUp);
         continue;
       }
       try {
-        await work(next, await modelViews(png));
+        const views = await modelViews(png);
+        if (!needs(next)) continue;
+        await work(next, views);
+        this.failures.delete(next.id);
       } catch (e) {
         engine.stop();
+        // Not a failure: the user turned it off meanwhile.
+        if (!needs(next)) return;
         const failures = (this.failures.get(next.id) ?? 0) + 1;
         this.failures.set(next.id, failures);
         // One picture the model chokes on must not block the rest.
-        if (failures >= 3) this.o.library.patch(next.id, { analysis: ANALYSIS, captioned: true });
+        if (failures >= 3) this.o.library.patch(next.id, giveUp);
         throw e;
       }
       this.o.onChange();
@@ -286,7 +301,7 @@ export class Pipeline {
     }
 
     for (const e of library.all()) {
-      const target = e.analysis === ANALYSIS && e.captioned ? 'full' : 'base';
+      const target = e.analysis === ANALYSIS && !this.needsCaption(e) ? 'full' : 'base';
       if (e.deleted || e.uploaded === target || e.uploaded === 'full') continue;
       this.set('uploading');
       let media: { thumb: Buffer; image: Buffer } | undefined;

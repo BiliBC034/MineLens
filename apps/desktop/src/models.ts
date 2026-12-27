@@ -39,4 +39,10 @@ export const MODELS = {
   },
 } satisfies Record<string, ModelFile>;
 
-export const MODEL_FILES: ModelFile[] = Object.values(MODELS);
+/** Always on the computer: without it the app cannot recognise anything. */
+export const DECIDER_FILES: ModelFile[] = [MODELS.decider, MODELS.deciderVision];
+/** Only while the user wants descriptions. */
+export const WRITER_FILES: ModelFile[] = [MODELS.writer, MODELS.writerVision];
+export const MODEL_FILES: ModelFile[] = [...DECIDER_FILES, ...WRITER_FILES];
+
+export const sizeOf = (files: ModelFile[]) => files.reduce((n, f) => n + f.size, 0);

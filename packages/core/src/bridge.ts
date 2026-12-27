@@ -6,6 +6,8 @@ export interface Settings {
   autostart: boolean;
   openWithGame: boolean;
   notify: boolean;
+  /** Have a second model describe each picture. */
+  captions: boolean;
   language: Lang;
 }
 
@@ -31,10 +33,15 @@ export interface Status {
   unsynced: number;
   error: string;
   folders: string[];
+  /** Whether every model that the settings ask for is here. */
   ai: 'missing' | 'downloading' | 'ready';
+  aiCanDecide: boolean;
+  aiCanWrite: boolean;
+  /** The describing model: how much it takes, and whether any of it is on this computer. */
+  writer: { size: number; onDisk: boolean };
   /** 0..1 while the models download. */
   aiProgress: number;
-  /** Bytes the models take. */
+  /** Bytes being downloaded, or still to download. */
   aiSize: number;
   account: string | null;
   settings: Settings;
@@ -58,6 +65,8 @@ export interface Bridge {
   connect(): Promise<void>;
   disconnect(): Promise<void>;
   installAi(): Promise<void>;
+  /** Deletes the describing model. Only does it while descriptions are off. */
+  removeWriter(): Promise<void>;
   installUpdate(): Promise<void>;
   addFolder(): Promise<void>;
   reveal(id: string): Promise<void>;

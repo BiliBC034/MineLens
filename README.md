@@ -13,10 +13,10 @@ Guarda cada captura de Minecraft Java con sus coordenadas, reconoce la estructur
    - **Coordenadas:** con F3 abierto, lee XYZ, dimensión, orientación, bioma y versión comparando la letra del juego píxel a píxel. No usa IA, así que no se inventa números. Entiende el F3 clásico y el de paneles de la 26.4.
    - **Mundo:** lo saca del registro del juego. En tus mundos lee también la seed; en un servidor la escribes tú.
    - **Estructura:** [Intern-Decision-2B](https://huggingface.co/internlm/Intern-Decision-2B), un modelo abierto de decisiones, elige entre las 27 del catálogo. Si hay seed, se combina con los sitios donde el juego puede haber generado cada una.
-   - **Descripción:** Qwen3.5-0.8B escribe una frase.
+   - **Descripción (opcional):** Qwen3.5-0.8B escribe una frase. Se puede desactivar en los ajustes y borrar su modelo.
 3. Sube a tu cuenta una copia comprimida. El PNG original nunca se mueve ni se borra.
 
-La IA se ejecuta en tu ordenador con [llama.cpp](https://github.com/ggml-org/llama.cpp): en el procesador mientras juegas y en la tarjeta gráfica cuando no. La primera vez descarga 3,6 GB de modelos.
+La IA se ejecuta en tu ordenador con [llama.cpp](https://github.com/ggml-org/llama.cpp): en el procesador mientras juegas y en la tarjeta gráfica cuando no. La primera vez descarga 2,7 GB, y 0,9 GB más si quieres descripciones.
 
 ### La seed
 

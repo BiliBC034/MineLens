@@ -47,3 +47,7 @@ export function searchText(s: Shot, worlds: Map<string, World>): string {
       .join(' '),
   );
 }
+
+/** Bytes as gigabytes, with the decimal mark of the language. */
+export const gigabytes = (bytes: number) =>
+  (bytes / 1e9).toLocaleString(getLang(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });

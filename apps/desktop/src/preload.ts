@@ -23,6 +23,7 @@ const bridge = {
   connect: call('connect'),
   disconnect: call('disconnect'),
   installAi: call('installAi'),
+  removeWriter: call('removeWriter'),
   installUpdate: call('installUpdate'),
   uninstall: call('uninstall'),
   addFolder: call('addFolder'),

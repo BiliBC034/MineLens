@@ -4,6 +4,7 @@
   import type { Snippet } from 'svelte';
   import Glyph from './Glyph.svelte';
   import LangSwitch from './LangSwitch.svelte';
+  import { gigabytes } from './lib/format.ts';
   import { t } from './lib/i18n.svelte.ts';
   import { bridge } from './lib/source.ts';
   import { type Release, newerApp } from './lib/release.ts';
@@ -13,6 +14,7 @@
   let connecting = $state(false);
   let error = $state('');
   let removing = $state(false);
+  let deleting = $state(false);
   let appUpdate = $state.raw<Release | null>(null);
   void newerApp().then((r) => (appUpdate = r));
 
@@ -22,7 +24,7 @@
     ['notify', 'setNotify', 'setNotifyHelp'],
   ] as const satisfies [keyof Settings, string, string][];
 
-  const gb = $derived(((status?.aiSize ?? 0) / 1e9).toFixed(1));
+  const gb = $derived(gigabytes(status?.aiSize ?? 0));
   const percent = $derived(Math.round((status?.aiProgress ?? 0) * 100));
   const account = $derived(bridge ? status?.account : user?.email);
 
@@ -35,6 +37,15 @@
       error = /timeout/.test(String(e)) ? t('connectTimeout') : String(e);
     } finally {
       connecting = false;
+    }
+  }
+
+  async function deleteWriter() {
+    deleting = true;
+    try {
+      await bridge!.removeWriter();
+    } finally {
+      deleting = false;
     }
   }
 
@@ -87,16 +98,40 @@
   {/each}
 {/snippet}
 
+{#snippet ready()}
+  <span class="ready"><Glyph name="check" size={14} />{t('aiReady')}</span>
+{/snippet}
+
 {#snippet aiBody()}
-  {#each [[MODEL_NAMES.decider, 'aiDecides'], [MODEL_NAMES.writer, 'aiWrites']] as const as [name, does] (does)}
-    <div class="line">
-      <div class="grow">
-        <h3>{name}</h3>
-        <p class="dim">{t(does)}</p>
-      </div>
-      {#if status!.ai === 'ready'}<span class="ready"><Glyph name="check" size={14} />{t('aiReady')}</span>{/if}
+  {const writerGb = $derived(gigabytes(status!.writer.size))}
+  <div class="line">
+    <div class="grow">
+      <h3>{MODEL_NAMES.decider}</h3>
+      <p class="dim">{t('aiDecides')}</p>
     </div>
-  {/each}
+    {#if status!.aiCanDecide}{@render ready()}{/if}
+  </div>
+  <label class="line">
+    <span class="grow">
+      <span class="name">{MODEL_NAMES.writer}</span>
+      <span class="dim">{t('aiWrites')}</span>
+    </span>
+    {#if status!.aiCanWrite}{@render ready()}{/if}
+    <input
+      type="checkbox"
+      role="switch"
+      checked={status!.settings.captions}
+      onchange={(e) => bridge!.setting('captions', e.currentTarget.checked)}
+    />
+  </label>
+  {#if !status!.settings.captions}
+    <div class="line">
+      <p class="grow dim">{t(status!.writer.onDisk ? 'aiWriterStays' : 'aiWriterGone', { gb: writerGb })}</p>
+      {#if status!.writer.onDisk}
+        <button class="btn" onclick={deleteWriter} disabled={deleting}>{t(deleting ? 'aiWriterDeleting' : 'aiWriterDelete')}</button>
+      {/if}
+    </div>
+  {/if}
   {#if status!.ai === 'downloading'}
     <div class="line stack">
       <p>{t('aiGetting', { gb, n: percent })}</p>

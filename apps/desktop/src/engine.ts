@@ -23,6 +23,8 @@ export class Engine {
   private static gpuFailed = false;
   private onGpu = false;
   private closed = false;
+  /** Counts the times it was stopped on purpose, to tell that apart from a crash. */
+  private stops = 0;
   private child?: ChildProcess;
   private url = '';
   private key = '';
@@ -46,12 +48,14 @@ export class Engine {
   }
 
   private async start() {
+    if (this.closed) throw new Error('closed');
+    const { stops } = this;
     if (this.useGpu && !Engine.gpuFailed) {
       try {
         await this.launch(true);
         return;
       } catch (e) {
-        if (this.closed) throw e;
+        if (this.stops !== stops) throw e;
         console.error(e);
         Engine.gpuFailed = true;
       }
@@ -60,10 +64,11 @@ export class Engine {
   }
 
   private async launch(gpu: boolean) {
+    const { stops } = this;
     this.onGpu = gpu;
     const exe = path.join(this.binDir, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
     const port = await freePort();
-    if (this.closed) throw new Error('closed');
+    if (this.stops !== stops) throw new Error('stopped');
     this.key = randomBytes(24).toString('hex');
     this.url = `http://127.0.0.1:${port}`;
     // The game comes first: a third of the cores, below normal priority.
@@ -125,6 +130,7 @@ export class Engine {
   private async post<T>(path: string, body: object | (() => object)): Promise<T> {
     clearTimeout(this.idle);
     if (this.child && this.onGpu && !this.useGpu) this.stop();
+    const { stops } = this;
     if (!this.child) this.starting ??= this.start().finally(() => (this.starting = undefined));
     await this.starting;
     try {
@@ -138,7 +144,7 @@ export class Engine {
       return (await res.json()) as T;
     } catch (e) {
       // Out of video memory, a driver that resets… the next attempt goes to the processor.
-      if (this.onGpu) Engine.gpuFailed = true;
+      if (this.onGpu && this.stops === stops) Engine.gpuFailed = true;
       throw e;
     } finally {
       clearTimeout(this.idle);
@@ -147,6 +153,7 @@ export class Engine {
   }
 
   stop() {
+    this.stops++;
     clearTimeout(this.idle);
     // It has nothing to save, and while it loads a model it would not listen to a polite request.
     this.child?.kill('SIGKILL');
