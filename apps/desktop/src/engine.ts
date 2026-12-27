@@ -76,6 +76,8 @@ export class Engine {
     const child = spawn(
       exe,
       ['-m', this.model, '--mmproj', this.vision, '--host', '127.0.0.1', '--port', String(port), '-c', '4096', '-np', '1',
+        // Unless told otherwise, it keeps up to 8 GB of pictures it has already seen, and no picture is seen twice.
+        '--cache-ram', '0',
         '-t', String(threads), '--jinja', '--reasoning-budget', '0', '--no-webui',
         ...(gpu ? [] : ['--device', 'none', '--gpu-layers', '0', '--no-mmproj-offload'])],
       { cwd: this.binDir, stdio: 'ignore', windowsHide: true, env: { ...process.env, LLAMA_API_KEY: this.key } },
