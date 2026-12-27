@@ -1,7 +1,7 @@
 {
   "name": "minelens-desktop",
   "productName": "MineLens",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "description": "Guarda y entiende tus capturas de Minecraft",

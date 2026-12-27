@@ -196,5 +196,11 @@
    "villages",
    "woodland_mansions"
   ]
+ },
+ "last": {
+  "version": "26.4.1",
+  "worldgen": "bf15c28a096ade675d5bf01c",
+  "font": "e8646f1ed1f4bfd597d262cc",
+  "f3": "1eb6b4a43b3e5bd25115c634"
  }
 }
