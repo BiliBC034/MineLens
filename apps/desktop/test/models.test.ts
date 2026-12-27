@@ -196,3 +196,44 @@ test('descriptions can be turned off, even while one is being written', { skip: 
   await wait(500);
   await fs.rm(dir, { recursive: true });
 });
+
+test('ores and mobs wait for the game to close', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = await temp();
+  await fs.writeFile(path.join(dir, 'llama-server'), FAKE_ENGINE, { mode: 0o755 });
+  const shots = path.join(dir, 'game', 'screenshots');
+  await fs.mkdir(shots, { recursive: true });
+  const file = path.join(shots, '2026-01-02_03.04.05.png');
+  await sharp({ create: { width: 320, height: 200, channels: 3, background: '#456' } }).png().toFile(file);
+  const library = new Library(path.join(dir, 'library.json'));
+  const pipeline = new Pipeline({
+    library,
+    worlds: new Worlds(path.join(dir, 'worlds.json')),
+    installer: { has: () => true },
+    binDir: dir,
+    modelDir: dir,
+    thumbDir: path.join(dir, 'thumbs'),
+    gameDirs: () => [path.join(dir, 'game')],
+    language: () => 'es',
+    captions: () => false,
+    cloud: () => null,
+    onSignedOut: () => {},
+    onChange: () => {},
+    onNewShot: () => {},
+  });
+  t.after(() => pipeline.stop());
+  const mine = () => library.all().find((e) => e.path === file);
+
+  pipeline.gameSince = 1;
+  pipeline.scan();
+  await until(() => mine()?.tags !== undefined && !pipeline.busy);
+  assert.equal(mine()!.finds, undefined);
+
+  pipeline.gameSince = null;
+  pipeline.kick();
+  await until(() => mine()!.finds !== undefined && !pipeline.busy);
+  assert.equal(pipeline.pending, 0);
+  assert.ok(mine()!.finds!.some((f) => f.value === 'spawner'));
+  pipeline.stop();
+  await wait(300);
+  await fs.rm(dir, { recursive: true });
+});

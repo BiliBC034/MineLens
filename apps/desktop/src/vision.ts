@@ -16,6 +16,7 @@ import {
   decisionLabel,
   parseSeed,
   seedWeight,
+  structureOf,
 } from '@minelens/core';
 import type { Engine } from './engine.ts';
 
@@ -55,8 +56,6 @@ export interface Views {
 export interface Analysis {
   tags: Record<string, Decision>;
   maybe: string[];
-  finds: Decision[];
-  maybeFinds: string[];
 }
 
 /** Every question about a picture in one reading: the answers are the probabilities of each option's symbol. */
@@ -158,15 +157,10 @@ export function findQuestions(shot: Shot): Question[] {
  * Each group offers its two best, and they compete in one last question. On its own a group nearly always finds a
  * lookalike; put side by side with the real thing, the lookalike loses.
  */
-async function findAll(engine: Engine, views: Views, shot: Shot, daylight: boolean): Promise<Pick<Analysis, 'finds' | 'maybeFinds'>> {
-  const looks = [views.whole, views.centre];
-  const both = async (questions: Question[]) => {
-    const answers: Record<string, Decision[]>[] = [];
-    for (const jpeg of looks) answers.push(await ask(engine, jpeg, questions));
-    return questions.map((q) => average(answers[0][q.key], answers[1][q.key]));
-  };
+export async function findThings(engine: Engine, views: Views, shot: Shot): Promise<Pick<Shot, 'finds' | 'maybeFinds'>> {
+  const answers = await ask(engine, views.whole, findQuestions(shot));
   const first = new Map(
-    (await both(findQuestions(shot))).flatMap((odds) =>
+    Object.values(answers).flatMap((odds) =>
       odds
         .filter((o) => isFind(o.value) && o.p >= 0.1)
         .slice(0, 2)
@@ -174,23 +168,28 @@ async function findAll(engine: Engine, views: Views, shot: Shot, daylight: boole
     ),
   );
   if (!first.size) return { finds: [], maybeFinds: [] };
-  const [last] = await both([
+  // The whole picture proposes and its centre, enlarged, decides: as good as asking both twice, in half the time.
+  const { subject } = await ask(engine, views.centre, [
     {
       key: 'subject',
       question: 'Which of these can clearly be seen in this Minecraft screenshot?',
       options: [['none', 'none of these, only terrain, plants, buildings or plain blocks'], ...[...first.keys()].map(describeFind)],
     },
   ]);
-  const odds = last
+  const daylight = ['day', 'sunset'].includes(shot.tags?.sky?.value ?? '');
+  // The two kinds of spawner look the same to the model, but only one of them is in trial chambers.
+  const trial = structureOf(shot) === 'trial_chambers';
+  const odds = subject
     .filter((o) => first.has(o.value))
     .map((o) => ({ value: o.value, p: round(Math.sqrt(o.p * first.get(o.value)!)) }))
     .sort((a, b) => b.p - a.p);
   const sure = (o: Decision) => o.p >= (COMMONPLACE.has(o.value) || (daylight && BURIED.has(o.value)) ? SEEN_STRICT : SEEN);
+  const name = (id: string) => (trial && id === 'spawner' ? 'trial_spawner' : id);
   return {
-    finds: odds.filter(sure),
+    finds: odds.filter(sure).map((o) => ({ ...o, value: name(o.value) })),
     maybeFinds: odds
       .filter((o) => !sure(o) && o.p >= GLIMPSED)
-      .map((o) => o.value)
+      .map((o) => name(o.value))
       .slice(0, 3),
   };
 }
@@ -209,11 +208,7 @@ export async function decideAll(engine: Engine, views: Views, shot: Shot, world?
   }
   const { sure, maybe } = weighStructure(average(answers.structure, closer.structure), shot, world);
   if (sure) tags.structure = sure;
-  const seen = await findAll(engine, views, shot, ['day', 'sunset'].includes(tags.sky?.value));
-  // The two kinds of spawner look the same to the model, but only one of them is in trial chambers.
-  const trial = tags.structure?.value === 'trial_chambers';
-  const kind = (id: string) => (trial && id === 'spawner' ? 'trial_spawner' : id);
-  return { tags, maybe, finds: seen.finds.map((f) => ({ ...f, value: kind(f.value) })), maybeFinds: seen.maybeFinds.map(kind) };
+  return { tags, maybe };
 }
 
 function average(a: Decision[], b: Decision[]): Decision[] {

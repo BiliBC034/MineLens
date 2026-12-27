@@ -8,13 +8,15 @@ import { cloudCopy, decode, modelViews, readFinishedPng } from './images.ts';
 import type { Installer } from './installer.ts';
 import type { Entry, Library } from './library.ts';
 import { DECIDER_FILES, MODELS, WRITER_FILES } from './models.ts';
-import { decideAll, describe, type Views } from './vision.ts';
+import { decideAll, describe, findThings, type Views } from './vision.ts';
 import { worldFor } from './saves.ts';
 import type { Worlds } from './worlds.ts';
 
 const RETRY_MS = 60_000;
 /** Raise it when the questions or the model change, and every picture is looked at again. */
-const ANALYSIS = 3;
+const ANALYSIS = 2;
+/** The same for ores, mobs and spawners, which are asked for apart because it takes longer. */
+const SEARCH = 1;
 /** The same for reading the F3 screen and the game's logs. */
 const READER = 3;
 
@@ -66,7 +68,7 @@ export class Pipeline {
   }
 
   get pending() {
-    return this.files.size + this.o.library.all().filter((e) => this.needsTags(e) || this.needsCaption(e)).length;
+    return this.files.size + this.o.library.all().filter((e) => this.needsTags(e) || this.needsSearch(e) || this.needsCaption(e)).length;
   }
 
   /** Looks for screenshot folders and files that are new since the last time. */
@@ -203,6 +205,9 @@ export class Pipeline {
   }
 
   private needsTags = (e: Entry) => e.analysis !== ANALYSIS && !this.canWait(e) && this.o.installer.has(DECIDER_FILES);
+  /** Over half a minute per picture on the processor, so it waits for the game to close. */
+  private needsSearch = (e: Entry) =>
+    this.gameSince === null && e.analysis === ANALYSIS && e.searched !== SEARCH && !this.canWait(e) && this.o.installer.has(DECIDER_FILES);
   private needsCaption = (e: Entry) => !e.captioned && !this.canWait(e) && this.o.captions() && this.o.installer.has(WRITER_FILES);
 
   /** The decision model goes over every waiting picture first, then Qwen, so that only one is in memory. */
@@ -211,6 +216,9 @@ export class Pipeline {
     await this.each(this.needsTags, { analysis: ANALYSIS }, this.decider, async (e, views) => {
       const seen = await decideAll(this.decider, views, e, this.o.worlds.get(worldIdOf(e)));
       this.o.library.patch(e.id, { ...seen, analysis: ANALYSIS, ...news(e) });
+    });
+    await this.each(this.needsSearch, { searched: SEARCH }, this.decider, async (e, views) => {
+      this.o.library.patch(e.id, { ...(await findThings(this.decider, views, e)), searched: SEARCH, ...news(e) });
     });
     this.decider.stop();
     await this.each(this.needsCaption, { captioned: true }, this.writer, async (e, views) => {
@@ -302,7 +310,7 @@ export class Pipeline {
     }
 
     for (const e of library.all()) {
-      const target = e.analysis === ANALYSIS && !this.needsCaption(e) ? 'full' : 'base';
+      const target = e.analysis === ANALYSIS && !this.needsSearch(e) && !this.needsCaption(e) ? 'full' : 'base';
       if (e.deleted || e.uploaded === target || e.uploaded === 'full') continue;
       this.set('uploading');
       let media: { thumb: Buffer; image: Buffer } | undefined;

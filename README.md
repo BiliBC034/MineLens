@@ -13,7 +13,7 @@ Guarda cada captura de Minecraft Java con sus coordenadas, reconoce las estructu
    - **Coordenadas:** con F3 abierto, lee XYZ, dimensión, orientación, bioma y versión comparando la letra del juego píxel a píxel. No usa IA, así que no se inventa números. Entiende el F3 clásico y el de paneles de la 26.4.
    - **Mundo:** lo saca del registro del juego. En tus mundos lee también la seed; en un servidor la escribes tú.
    - **Estructura:** [Intern-Decision-2B](https://huggingface.co/internlm/Intern-Decision-2B), un modelo abierto de decisiones, elige entre las 27 del catálogo. Si hay seed, se combina con los sitios donde el juego puede haber generado cada una.
-   - **Minerales, mobs y spawners:** el mismo modelo los busca en dos rondas: primero propone candidatos por grupos y luego los compara entre sí. Lo que ve a medias lo propone como duda. Se equivoca más que con las estructuras, y todo se corrige escribiendo en un buscador.
+   - **Minerales, mobs y spawners:** el mismo modelo los busca en dos rondas: primero propone candidatos por grupos y luego los compara entre sí. Lo que ve a medias lo propone como duda. Tarda más, así que espera a que cierres el juego. Se equivoca más que con las estructuras, y todo se corrige escribiendo en un buscador.
    - **Bioma:** el de F3 si está en pantalla y, si no, el que la seed genera en esas coordenadas. Como F3 también dice hacia dónde miras, el mapa puede ir destapando solo los biomas que salen en tus capturas.
    - **Descripción (opcional):** Qwen3.5-0.8B escribe una frase. Viene desactivada; la app ofrece descargarla la primera vez y se puede quitar cuando quieras.
 3. Sube a tu cuenta una copia comprimida. El PNG original nunca se mueve ni se borra.
@@ -48,7 +48,7 @@ npm run dist         # instalador para este sistema
 - Para añadir una estructura, una entrada en `packages/core/src/structures.ts`: nombre, descripción para el modelo e icono.
 - Para añadir un mineral o un mob, una línea en `packages/core/src/finds.ts`.
 - Para añadir un idioma, `packages/core/src/i18n.ts`.
-- Si cambian las preguntas o el modelo, sube `ANALYSIS` en `apps/desktop/src/pipeline.ts` y todas las capturas se vuelven a mirar.
+- Si cambian las preguntas o el modelo, sube `ANALYSIS` o `SEARCH` en `apps/desktop/src/pipeline.ts` y todas las capturas se vuelven a mirar.
 
 ## Publicar
 

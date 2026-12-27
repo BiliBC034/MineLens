@@ -11,6 +11,8 @@ export interface Entry extends Shot {
   reader?: number;
   /** Which edition of the questions `tags` answers; older ones are asked again. */
   analysis?: number;
+  /** The same for the questions about ores, mobs and spawners. */
+  searched?: number;
   captioned?: boolean;
   /** `base` has the picture and coordinates; `full` also has what the AI saw. */
   uploaded?: 'base' | 'full';

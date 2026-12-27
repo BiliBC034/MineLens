@@ -172,7 +172,10 @@ const STRINGS = {
   setNotifyHelp: ['Una notificación con las coordenadas que ha leído.', 'A notification with the coordinates it read.'],
   ai: ['Inteligencia artificial', 'Artificial intelligence'],
   aiLocal: ['Todo se ejecuta en este ordenador. Ninguna imagen se envía a un servicio de IA.', 'Everything runs on this computer. No picture is sent to an AI service.'],
-  aiDecides: ['Identifica estructuras, minerales, mobs, spawners y entorno', 'Identifies structures, ores, mobs, spawners and surroundings'],
+  aiDecides: [
+    'Identifica estructuras y entorno al momento, y minerales, mobs y spawners al cerrar el juego',
+    'Identifies structures and surroundings at once, and ores, mobs and spawners when you close the game',
+  ],
   aiWrites: ['Escribe una frase que describe cada captura', 'Writes a sentence describing each screenshot'],
   aiWriterStays: ['Desactivada. El modelo sigue ocupando {gb} GB.', 'Off. The model still takes up {gb} GB.'],
   aiWriterGone: ['Desactivada. Al activarla se descargan {gb} GB.', 'Off. Turning it on downloads {gb} GB.'],
