@@ -2,7 +2,7 @@ import { type SeedMatch, nearestCandidate, parseSeed } from './seed.ts';
 import { type Shot, hasCoords } from './shot.ts';
 import { STRUCTURE_SETS } from './structure-sets.ts';
 import { type StructureId, isStructure } from './structures.ts';
-import { type World, worldIdOf } from './world.ts';
+import { type World, biomesOf, worldIdOf } from './world.ts';
 
 /** Pictures of the same structure closer than this are one place. */
 const SAME_PLACE = 96;
@@ -30,10 +30,16 @@ export interface Place {
 }
 
 /** Checks a sighting against the world's seed. */
-export function checkSeed(structure: string, world: World | undefined, x: number, z: number): SeedMatch | null | undefined {
+export function checkSeed(
+  structure: string,
+  world: World | undefined,
+  dimension: string | undefined,
+  x: number,
+  z: number,
+): SeedMatch | null | undefined {
   const seed = parseSeed(world?.seed ?? '');
   if (seed === null || !STRUCTURE_SETS[structure]) return undefined;
-  return nearestCandidate(structure, seed, x, z);
+  return nearestCandidate(structure, seed, x, z, { biomeAt: biomesOf(world, dimension) });
 }
 
 /** The structures somebody has actually photographed, one entry per real place. */
@@ -49,7 +55,7 @@ export function findPlaces(shots: Shot[], worlds: World[]): Place[] {
       places.push({ id: s.id, structure, worldId, dimension, shots: [s] });
       continue;
     }
-    const seed = checkSeed(structure, worldId ? byId.get(worldId) : undefined, s.x, s.z);
+    const seed = checkSeed(structure, worldId ? byId.get(worldId) : undefined, dimension, s.x, s.z);
     const x = seed?.x ?? s.x;
     const z = seed?.z ?? s.z;
     const same = places.find(

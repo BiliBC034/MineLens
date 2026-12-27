@@ -1,3 +1,5 @@
+export * from './biome-names.ts';
+export * from './biomes.ts';
 export * from './bridge.ts';
 export * from './catalog.ts';
 export * from './f3.ts';

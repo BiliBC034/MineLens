@@ -4,7 +4,7 @@ const MASK = (1n << 48n) - 1n;
 const MULTIPLIER = 0x5deece66dn;
 
 /** java.util.Random, which the game still uses to place structures. */
-class JavaRandom {
+export class JavaRandom {
   private s = 0n;
 
   setSeed(seed: bigint) {
@@ -21,6 +21,9 @@ class JavaRandom {
       const value = bits % bound;
       if (bits - value + (bound - 1) <= 0x7fffffff) return value;
     }
+  }
+  nextInt32(): number {
+    return this.next(32);
   }
   nextFloat(): number {
     return this.next(24) / (1 << 24);
@@ -96,11 +99,21 @@ export interface SeedMatch {
   distance: number;
 }
 
+/** The name of the biome at a block, when it can be known. */
+export type BiomeAt = (blockX: number, blockZ: number) => string;
+
 /**
- * The nearest place where this seed may have generated `structure`, if there is one within `reach` blocks. The game
- * also needs a suitable biome there, so this confirms a sighting; it does not prove one on its own.
+ * The nearest place where this seed may have generated `structure`, if there is one within `reach` blocks. With
+ * `biomeAt` it also has to be a biome where the game puts it. A few such places still stay empty, because the terrain
+ * was not flat enough or the like: this confirms a sighting, it does not promise one.
  */
-export function nearestCandidate(structure: string, seed: bigint, x: number, z: number, reach = 160): SeedMatch | null {
+export function nearestCandidate(
+  structure: string,
+  seed: bigint,
+  x: number,
+  z: number,
+  { reach = 160, biomeAt }: { reach?: number; biomeAt?: BiomeAt } = {},
+): SeedMatch | null {
   const set = STRUCTURE_SETS[structure];
   if (!set) return null;
   const size = set.spacing * 16;
@@ -116,6 +129,7 @@ export function nearestCandidate(structure: string, seed: bigint, x: number, z: 
       if (!passesFrequency(set, seed, c.x, c.z)) continue;
       if (structure === 'bastion_remnant' && !isBastion(seed, c.x, c.z)) continue;
       // A bastion that does not fit its biome becomes a fortress, so only the opposite can be ruled out.
+      if (biomeAt && set.biomes?.includes(biomeAt(c.x * 16 + 8, c.z * 16 + 8)) === false) continue;
       const match = { x: c.x * 16 + 8, z: c.z * 16 + 8, distance: 0 };
       match.distance = Math.round(Math.hypot(match.x - x, match.z - z));
       if (match.distance <= reach && (!best || match.distance < best.distance)) best = match;
@@ -128,12 +142,12 @@ export function nearestCandidate(structure: string, seed: bigint, x: number, z: 
  * How much the seed changes the odds of having seen a structure at a place: up to five times likelier right on top of
  * where it can be, ten times less likely where it cannot. Fitted on real screenshots of two worlds.
  */
-export function seedWeight(structure: string, seed: bigint, x: number, z: number): number {
+export function seedWeight(structure: string, seed: bigint, x: number, z: number, biomeAt?: BiomeAt): number {
   if (!STRUCTURE_SETS[structure]) return 1;
-  const match = nearestCandidate(structure, seed, x, z);
+  const match = nearestCandidate(structure, seed, x, z, { biomeAt });
   if (!match) return 0.1;
   const weight = 0.1 + 5 * Math.exp(-match.distance / 60);
   // Where the lot fell on a bastion, a fortress is only possible in basalt deltas.
-  const bastion = structure === 'fortress' && nearestCandidate('bastion_remnant', seed, match.x, match.z, 16);
+  const bastion = structure === 'fortress' && nearestCandidate('bastion_remnant', seed, match.x, match.z, { reach: 16, biomeAt });
   return bastion ? weight / 4 : weight;
 }

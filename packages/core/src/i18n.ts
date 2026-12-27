@@ -111,6 +111,8 @@ const STRINGS = {
   zoomIn: ['Acercar', 'Zoom in'],
   zoomOut: ['Alejar', 'Zoom out'],
   fitAll: ['Ver todo', 'Fit all'],
+  biomes: ['Biomas', 'Biomes'],
+  biomesNeedSeed: ['Pon la seed de este mundo para ver los biomas', 'Add this world’s seed to see its biomes'],
   otherShots: ['Otras capturas', 'Other screenshots'],
   shotsNear: ['{n} capturas cerca de {c}', '{n} screenshots near {c}'],
   openChunkbase: ['Abrir la seed en Chunkbase', 'Open the seed in Chunkbase'],

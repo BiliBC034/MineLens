@@ -4,10 +4,15 @@
     STRUCTURES,
     type Shot,
     type StructureId,
+    VERSIONS,
     type World,
+    biomeColour,
+    biomeMap,
+    biomeName,
     chunkbaseUrl,
     dimensionOf,
     hasCoords,
+    parseSeed,
     structureOf,
     worldIdOf,
   } from '@minelens/core';
@@ -15,7 +20,8 @@
   import { SvelteSet } from 'svelte/reactivity';
   import StructureIcon from './StructureIcon.svelte';
   import { blocks, coordsText, dimensionName, shortDay } from './lib/format.ts';
-  import { t, tx } from './lib/i18n.svelte.ts';
+  import { BiomeLayer } from './lib/biome-layer.ts';
+  import { getLang, t, tx } from './lib/i18n.svelte.ts';
   import type { Source } from './lib/source.ts';
 
   let {
@@ -26,6 +32,7 @@
     world = $bindable(),
     focus = $bindable(),
     onopen,
+    onworlds,
   }: {
     shots: Shot[];
     places: Place[];
@@ -34,6 +41,7 @@
     world: string;
     focus: string | null;
     onopen: (id: string) => void;
+    onworlds: () => void;
   } = $props();
 
   const NEARBY = 4000;
@@ -145,6 +153,49 @@
   let area = $state<HTMLDivElement>();
   let cursor = $state<{ x: number; z: number } | null>(null);
 
+  // Biomes: what the seed grows, painted under everything else.
+  const seed = $derived(parseSeed(currentWorld?.seed ?? ''));
+  /** A server does not tell its version, but its pictures do. */
+  const version = $derived(currentWorld?.version ?? mine.find((s) => s.gameVersion)?.gameVersion ?? VERSIONS[0]);
+  const biomes = $derived(seed === null || !dimension ? null : biomeMap(seed, dimension, version));
+  const BIOMES_KEY = 'map-biomes';
+  let showBiomes = $state(localStorage.getItem(BIOMES_KEY) !== 'off');
+  let canvas = $state<HTMLCanvasElement>();
+  let layer = $state.raw<BiomeLayer | null>(null);
+  let tick = $state(0);
+  const biomeAt = (x: number, z: number) => (biomes ? biomes.names[biomes.at(x, z)] : null);
+
+  function toggleBiomes() {
+    showBiomes = !showBiomes;
+    localStorage.setItem(BIOMES_KEY, showBiomes ? 'on' : 'off');
+  }
+
+  $effect(() => {
+    if (!biomes || !showBiomes) return;
+    const next = new BiomeLayer(seed!, dimension, version, () => tick++);
+    layer = next;
+    return () => {
+      next.close();
+      layer = null;
+    };
+  });
+
+  $effect(() => {
+    void tick;
+    const view = [cx, cz, zoom, width, height] as const;
+    if (!canvas || !layer || !width) return;
+    const current = layer;
+    const target = canvas;
+    // Several changes in one frame are one repaint.
+    const frame = requestAnimationFrame(() => {
+      const ratio = devicePixelRatio;
+      const [w, h] = [Math.round(width * ratio), Math.round(height * ratio)];
+      if (target.width !== w || target.height !== h) [target.width, target.height] = [w, h];
+      current.draw(target.getContext('2d')!, view[0], view[1], view[2] / ratio, w, h);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
   function zoomAt(px: number, py: number, factor: number) {
     const next = Math.min(Math.max(zoom * factor, 0.05), 50000);
     cx += (px - width / 2) * (zoom - next);
@@ -159,14 +210,20 @@
 
   function down(e: PointerEvent) {
     if ((e.target as Element).closest('button, a, .card')) return;
+    point(e);
     area!.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, local(e));
     selectedId = null;
   }
 
+  function point(e: PointerEvent) {
+    const p = local(e);
+    cursor = { x: Math.floor((p.x - width / 2) * zoom + cx), z: Math.floor((p.y - height / 2) * zoom + cz) };
+  }
+
   function move(e: PointerEvent) {
     const now = local(e);
-    if (e.pointerType === 'mouse') cursor = { x: Math.floor((now.x - width / 2) * zoom + cx), z: Math.floor((now.y - height / 2) * zoom + cz) };
+    if (e.pointerType === 'mouse') point(e);
     const before = pointers.get(e.pointerId);
     if (!before) return;
     const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
@@ -239,12 +296,19 @@
           <span class="dot"></span>{t('otherShots')}
         </button>
       {/if}
+      {#if biomes}
+        <button class={{ off: !showBiomes }} aria-pressed={showBiomes} onclick={toggleBiomes}>
+          <span class="swatch" aria-hidden="true"><i></i><i></i><i></i><i></i></span>{t('biomes')}
+        </button>
+      {:else if currentWorld && seed === null}
+        <button class="hint" onclick={onworlds}>{t('biomesNeedSeed')}</button>
+      {/if}
       {#if chunkbase}<a href={chunkbase} target="_blank" rel="noopener">{t('openChunkbase')}</a>{/if}
     </div>
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="area"
+      class={['area', { painted: layer }]}
       bind:this={area}
       bind:clientWidth={width}
       bind:clientHeight={height}
@@ -253,9 +317,10 @@
       onpointermove={move}
       onpointerup={up}
       onpointercancel={up}
-      onpointerleave={() => (cursor = null)}
+      onpointerleave={(e) => e.pointerType === 'mouse' && (cursor = null)}
       onwheel={wheel}
     >
+      {#if biomes && showBiomes}<canvas bind:this={canvas} aria-hidden="true"></canvas>{/if}
       <svg class="grid" aria-hidden="true" {width} {height}>
         {#each lines.x as x (x)}
           <line x1={sx(x)} x2={sx(x)} y1="0" y2={height} class={{ zero: x === 0 }} />
@@ -315,7 +380,16 @@
           </div>
         </div>
       {/if}
-      {#if cursor}<p class="cursor pixel" aria-hidden="true">X {cursor.x}  Z {cursor.z}</p>{/if}
+      {#if cursor}
+        {const biome = $derived(biomeAt(cursor.x, cursor.z))}
+        <p class="cursor" aria-hidden="true">
+          {#if biome}
+            <i style:background="#{biomeColour(biome).toString(16).padStart(6, '0')}"></i>
+            {biomeName(biome, getLang())}
+          {/if}
+          <span class="pixel">X {cursor.x}  Z {cursor.z}</span>
+        </p>
+      {/if}
     </div>
   </div>
 {/if}
@@ -524,12 +598,67 @@
   }
   .cursor {
     position: absolute;
-    right: 0.75rem;
-    bottom: 0.5rem;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.2rem 0.7rem;
+    background: var(--bg);
+    font-size: 0.95rem;
+    pointer-events: none;
+  }
+  .cursor .pixel {
     color: var(--dim);
     font-size: 1.2rem;
+    line-height: 1;
     white-space: pre;
-    pointer-events: none;
+  }
+  .cursor i {
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--edge);
+  }
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  /* Over biomes, the grid has to read on snow and on deep ocean alike. */
+  .painted line {
+    stroke: rgb(0 0 0 / 0.22);
+  }
+  .painted line.zero {
+    stroke: rgb(0 0 0 / 0.5);
+  }
+  .painted text {
+    fill: #fff;
+    paint-order: stroke;
+    stroke: rgb(0 0 0 / 0.75);
+    stroke-width: 3px;
+  }
+  .swatch {
+    display: grid;
+    grid-template-columns: 10px 10px;
+    border: 2px solid var(--edge);
+  }
+  .swatch i {
+    height: 8px;
+    background: #9cc465;
+  }
+  .swatch i:nth-child(2) {
+    background: #5a9a48;
+  }
+  .swatch i:nth-child(3) {
+    background: #ecdfa4;
+  }
+  .swatch i:nth-child(4) {
+    background: #2c5f96;
+  }
+  .legend .hint {
+    color: var(--glow);
+    text-decoration: underline;
   }
   /* Touch screens pinch instead. */
   @media (max-width: 760px) {

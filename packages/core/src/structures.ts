@@ -23,7 +23,7 @@ export const STRUCTURES = {
   abandoned_camp: {
     name: { es: 'Campamento abandonado', en: 'Abandoned camp' },
     dimension: 'overworld',
-    since: '26.4',
+    since: '26.3',
     prompt: 'abandoned camp: a small tent with a campfire and a few barrels, nobody around',
     icon: ['5f8f4a 0 13 16 3', 'd9cdb0 7 2 2 2', 'd9cdb0 5 4 6 3', 'c3b48f 4 7 8 3', 'd9cdb0 3 10 10 3', '3c2f22 7 7 2 6', 'e8862e 13 11 2 2', '7a4b28 12 13 4 1'],
   },

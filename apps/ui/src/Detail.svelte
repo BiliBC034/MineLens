@@ -57,7 +57,7 @@
   const structure = $derived(structureOf(shot));
   const worldId = $derived(worldIdOf(shot));
   const world = $derived(worlds.find((w) => w.id === worldId));
-  const seed = $derived(structure && hasCoords(shot) ? checkSeed(structure, world, shot.x, shot.z) : undefined);
+  const seed = $derived(structure && hasCoords(shot) ? checkSeed(structure, world, dimension, shot.x, shot.z) : undefined);
   const chunkbase = $derived(world && chunkbaseUrl(world, dimension, shot.x, shot.z));
   const names = $derived(
     (Object.keys(STRUCTURES) as StructureId[])

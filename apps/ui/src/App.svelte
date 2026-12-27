@@ -198,7 +198,7 @@
       {:else if view === 'structures'}
         <Structures {places} {worlds} {source} bind:world onopen={show} onmap={showOnMap} />
       {:else if view === 'map'}
-        <MapView shots={all} {places} {worlds} {source} bind:world bind:focus onopen={show} />
+        <MapView shots={all} {places} {worlds} {source} bind:world bind:focus onopen={show} onworlds={() => (view = 'worlds')} />
       {:else if all.length === 0}
         <section class="empty">
           <h2 class="pixel">{t('emptyTitle')}</h2>

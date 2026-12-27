@@ -1,3 +1,5 @@
+import { biomeMap } from './biomes.ts';
+import { type BiomeAt, parseSeed } from './seed.ts';
 import type { Shot } from './shot.ts';
 
 export interface World {
@@ -11,8 +13,16 @@ export interface World {
   editedAt: number;
 }
 
-/** Versions whose structure placement has been checked. Newest first. */
-export const VERSIONS = ['26.4.1'];
+/** Versions whose structures and biomes have been checked against real worlds or the game's own tables. Newest first. */
+export const VERSIONS = ['26.4.1', '26.3', '26.2', '26.1.2', '1.21.11'];
+
+/** Reads the biome of any block of a world, as long as its seed and version allow it. */
+export function biomesOf(world: World | undefined, dimension: string | undefined, gameVersion?: string): BiomeAt | undefined {
+  const seed = parseSeed(world?.seed ?? '');
+  if (seed === null) return undefined;
+  const map = biomeMap(seed, dimension ?? 'overworld', world?.version ?? gameVersion ?? VERSIONS[0]);
+  return map ? (x, z) => map.names[map.at(x, z)] : undefined;
+}
 
 /** The same detected name gives the same world on every device, without asking anyone. */
 export function worldIdFor(name: string): string {

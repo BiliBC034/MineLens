@@ -4,6 +4,9 @@ import {
   STRUCTURES,
   type Shot,
   type World,
+  biomeMap,
+  biomeName,
+  checkSeed,
   chunkbaseUrl,
   cleanEdit,
   findPlaces,
@@ -40,6 +43,80 @@ test('places structures where the game does', () => {
   }
   assert.equal(nearestCandidate('bastion_remnant', SEED, -933, -1230), null);
   assert.equal(nearestCandidate('stronghold', SEED, 0, 0), null);
+});
+
+test('knows the biomes of a seed, in every dimension', () => {
+  // Read from the chunks that the game itself saved, on 26.1.2 and 26.4.1.
+  const real: [string, string, number, number, string][] = [
+    ['26.1.2', 'the_nether', -212, -1280, 'nether_wastes'],
+    ['26.1.2', 'overworld', -1244, 5760, 'plains'],
+    ['26.1.2', 'overworld', -832, -932, 'deep_ocean'],
+    ['26.1.2', 'the_end', 1168, 432, 'small_end_islands'],
+    ['26.1.2', 'the_nether', -660, -1272, 'warped_forest'],
+    ['26.1.2', 'overworld', -1552, 1464, 'badlands'],
+    ['26.1.2', 'the_end', 304, 180, 'the_end'],
+    ['26.1.2', 'overworld', -1720, -1752, 'swamp'],
+    ['26.1.2', 'the_nether', -832, -1148, 'crimson_forest'],
+    ['26.1.2', 'overworld', -1664, 2852, 'desert'],
+    ['26.1.2', 'overworld', 688, 1924, 'sparse_jungle'],
+    ['26.1.2', 'overworld', -1312, 5152, 'cold_ocean'],
+    ['26.1.2', 'overworld', -1248, 1524, 'eroded_badlands'],
+    ['26.1.2', 'overworld', -1244, 6088, 'taiga'],
+    ['26.1.2', 'overworld', -1424, 5276, 'deep_cold_ocean'],
+    ['26.1.2', 'overworld', -904, -5060, 'river'],
+    ['26.1.2', 'overworld', -1336, 5960, 'forest'],
+    ['26.1.2', 'overworld', 832, 996, 'lukewarm_ocean'],
+    ['26.1.2', 'the_end', 1392, 460, 'end_midlands'],
+    ['26.1.2', 'overworld', -724, 5440, 'snowy_taiga'],
+    ['26.1.2', 'overworld', -812, 5556, 'snowy_plains'],
+    ['26.1.2', 'overworld', -1044, -5268, 'warm_ocean'],
+    ['26.1.2', 'the_end', 1356, 396, 'end_highlands'],
+    ['26.1.2', 'overworld', -1480, -9496, 'snowy_beach'],
+    ['26.1.2', 'overworld', -1544, -9496, 'frozen_ocean'],
+    ['26.1.2', 'overworld', -1552, -9440, 'stony_shore'],
+    ['26.1.2', 'the_end', 1288, 444, 'end_barrens'],
+    ['26.1.2', 'overworld', 804, 776, 'deep_lukewarm_ocean'],
+    ['26.1.2', 'overworld', 240, -264, 'birch_forest'],
+    ['26.1.2', 'overworld', -984, -3664, 'dark_forest'],
+    ['26.1.2', 'overworld', -1560, -9240, 'ice_spikes'],
+    ['26.1.2', 'overworld', -204, 488, 'bamboo_jungle'],
+    ['26.1.2', 'overworld', -1980, 5508, 'ocean'],
+    ['26.1.2', 'overworld', 292, 876, 'savanna'],
+    ['26.1.2', 'overworld', -980, -3576, 'pale_garden'],
+    ['26.1.2', 'overworld', -1400, 1628, 'wooded_badlands'],
+    ['26.1.2', 'overworld', -904, -4936, 'beach'],
+    ['26.1.2', 'overworld', 728, 1968, 'windswept_savanna'],
+    ['26.1.2', 'overworld', -64, 524, 'jungle'],
+    ['26.1.2', 'overworld', -1032, 6144, 'old_growth_spruce_taiga'],
+    ['26.1.2', 'overworld', -1596, -9212, 'snowy_slopes'],
+    ['26.1.2', 'overworld', -856, -3620, 'meadow'],
+    ['26.1.2', 'overworld', -1844, -1724, 'windswept_hills'],
+    ['26.1.2', 'overworld', -672, -836, 'mushroom_fields'],
+    ['26.1.2', 'the_nether', -1208, -1068, 'basalt_deltas'],
+    ['26.1.2', 'the_nether', -1024, -1460, 'soul_sand_valley'],
+    ['26.1.2', 'overworld', -668, 5340, 'frozen_river'],
+    ['26.1.2', 'overworld', -344, 488, 'mangrove_swamp'],
+    ['26.4.1', 'overworld', 1640, 100600, 'savanna'],
+    ['26.4.1', 'overworld', 1816, 100584, 'plains'],
+    ['26.4.1', 'overworld', 1704, 100600, 'river'],
+    ['26.4.1', 'overworld', 1832, 100680, 'forest'],
+    ['26.4.1', 'overworld', 1544, 100360, 'lukewarm_ocean'],
+    ['26.4.1', 'overworld', 1592, 100392, 'beach'],
+  ];
+  for (const [version, dimension, x, z, biome] of real) {
+    const map = biomeMap(SEED, dimension, version)!;
+    assert.equal(map.names[map.at(x, z)], biome, `${version} ${dimension} ${x} ${z}`);
+  }
+  assert.equal(biomeMap(SEED, 'overworld', '1.12.2'), null);
+  assert.equal(biomeMap(SEED, 'twilight_forest', '26.4.1'), null);
+});
+
+test('a structure needs a biome where the game puts it', () => {
+  const world: World = { id: 'w', name: 'w', seed: String(SEED), version: '26.1.2', editedAt: 0 };
+  // The grid leaves room for an igloo right here, but this is a jungle.
+  assert.ok(nearestCandidate('igloo', SEED, -156, 371));
+  assert.equal(checkSeed('igloo', world, 'overworld', -156, 371), null);
+  assert.ok(checkSeed('jungle_pyramid', world, 'overworld', -156, 371));
 });
 
 test('understands seeds the way the game does', () => {
@@ -90,5 +167,6 @@ test('small things that would be annoying to get wrong', () => {
   assert.deepEqual(cleanEdit({ note: 'x', path: '/etc' } as object), { note: 'x' });
   const url = chunkbaseUrl({ id: 'w', name: 'w', seed: '-1', version: '26.4.1', editedAt: 0 }, 'the_nether', 10.4, -3);
   assert.equal(url, 'https://www.chunkbase.com/apps/seed-map#seed=-1&platform=java_26_4&dimension=nether&x=10&z=-3&zoom=0.5');
+  for (const d of ['overworld', 'the_nether', 'the_end']) for (const b of biomeMap(1n, d, '26.4.1')!.names) assert.notEqual(biomeName(b, 'es'), b);
   for (const [id, s] of Object.entries(STRUCTURES)) assert.ok(s.name.es && s.name.en && s.icon.length > 5, id);
 });

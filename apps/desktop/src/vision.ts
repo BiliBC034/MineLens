@@ -8,6 +8,7 @@ import {
   type Shot,
   STRUCTURES,
   type World,
+  biomesOf,
   decisionLabel,
   parseSeed,
   seedWeight,
@@ -116,7 +117,8 @@ export function weighStructure(seen: Decision[], shot: Shot, world?: World): { s
   const seed = parseSeed(world?.seed ?? '');
   const { x, z } = shot;
   const known = seed !== null && x !== undefined && z !== undefined;
-  const odds = known ? normalise(seen.map((o) => ({ value: o.value, p: o.p * seedWeight(o.value, seed, x, z) }))) : seen;
+  const biomeAt = biomesOf(world, shot.dimension, shot.gameVersion);
+  const odds = known ? normalise(seen.map((o) => ({ value: o.value, p: o.p * seedWeight(o.value, seed, x, z, biomeAt) }))) : seen;
   const [best] = odds;
   const sure = best.value !== 'none' && best.p >= (known ? SURE_WITH_SEED : SURE);
   const maybe = odds
