@@ -1,21 +1,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { type Shot, takenAtFromName } from '@minelens/core';
+import { cleanEdit, type Lang, type Shot, takenAtFromName, worldIdOf } from '@minelens/core';
 import { type Cloud, SignedOutError } from './cloud.ts';
 import { Engine } from './engine.ts';
 import { findScreenshotFolders } from './folders.ts';
-import { cloudCopy, decode, modelCopy, readFinishedPng } from './images.ts';
+import { cloudCopy, decode, modelViews, readFinishedPng } from './images.ts';
 import type { Installer } from './installer.ts';
 import type { Entry, Library } from './library.ts';
 import { MODELS } from './models.ts';
-import { decideAll, describe } from './vision.ts';
-import { worldFor } from './world.ts';
+import { decideAll, describe, type Views } from './vision.ts';
+import { worldFor } from './saves.ts';
+import type { Worlds } from './worlds.ts';
 
-const MODEL_IMAGE_SIZE = 768;
 const RETRY_MS = 60_000;
+/** Raise it when the questions or the model change, and every picture is looked at again. */
+const ANALYSIS = 2;
+/** The same for reading the F3 screen and the game's logs. */
+const READER = 2;
 
 export interface PipelineOptions {
   library: Library;
+  worlds: Worlds;
+  language: () => Lang;
   installer: Installer;
   binDir: string;
   modelDir: string;
@@ -35,8 +41,8 @@ export class Pipeline {
   gameSince: number | null = null;
 
   private o: PipelineOptions;
-  private jeff: Engine;
-  private qwen: Engine;
+  private decider: Engine;
+  private writer: Engine;
   private files = new Map<string, string>();
   private skipped = new Set<string>();
   private watchers = new Map<string, fs.FSWatcher>();
@@ -49,8 +55,8 @@ export class Pipeline {
   constructor(options: PipelineOptions) {
     this.o = options;
     const file = (name: string) => path.join(options.modelDir, name);
-    this.jeff = new Engine(options.binDir, file(MODELS.jeff.name), file(MODELS.vision.name));
-    this.qwen = new Engine(options.binDir, file(MODELS.qwen.name), file(MODELS.vision.name));
+    this.decider = new Engine(options.binDir, file(MODELS.decider.name), file(MODELS.deciderVision.name));
+    this.writer = new Engine(options.binDir, file(MODELS.writer.name), file(MODELS.writerVision.name));
   }
 
   get folders() {
@@ -110,6 +116,7 @@ export class Pipeline {
         this.error = '';
         await this.importFiles();
         this.started = true;
+        await this.reread();
         await this.sync();
         await this.think();
         await this.sync();
@@ -167,30 +174,48 @@ export class Pipeline {
     const takenAt = takenAtFromName(name) ?? Math.round(stat.mtimeMs);
     fs.mkdirSync(this.o.thumbDir, { recursive: true });
     fs.writeFileSync(path.join(this.o.thumbDir, `${id}.webp`), thumb);
-    const entry: Entry = { id, file: name, takenAt, width, height, ...f3, world: await worldFor(file, takenAt), path: file, stamp };
+    const world = await worldFor(file, takenAt);
+    if (world) this.o.worlds.detect(world);
+    const entry: Entry = { id, file: name, takenAt, width, height, ...f3, world: world?.name, path: file, stamp, reader: READER };
     this.o.library.put(entry);
     if (this.started) this.o.onNewShot(entry);
   }
 
+  /** What a newer version can read in pictures that an older one already filed. */
+  private async reread() {
+    for (const e of this.o.library.all()) {
+      if (e.reader === READER || e.deleted) continue;
+      this.set('importing');
+      const world = await worldFor(e.path, e.takenAt);
+      if (world) this.o.worlds.detect(world);
+      else if (e.world) this.o.worlds.detect({ name: e.world });
+      const f3 = e.x === undefined && fs.existsSync(e.path) ? (await decode(fs.readFileSync(e.path))).f3 : null;
+      const found = { ...(world && { world: world.name }), ...f3 };
+      const news = Object.keys(found).length > 0 && e.uploaded;
+      this.o.library.patch(e.id, { ...found, reader: READER, ...(news && { uploaded: 'base' }) });
+    }
+  }
+
   private needsAi(e: Entry) {
-    if (e.deleted || (e.tagged && e.captioned)) return false;
+    if (e.deleted || (e.analysis === ANALYSIS && e.captioned)) return false;
     return this.gameSince === null || e.takenAt >= this.gameSince;
   }
 
-  /** Jeff goes over every waiting picture first, then Qwen, so that only one model is in memory. */
+  /** The decision model goes over every waiting picture first, then Qwen, so that only one is in memory. */
   private async think() {
     if (!this.o.installer.isInstalled) return;
-    await this.each((e) => !e.tagged, this.jeff, async (e, jpeg) => {
-      this.o.library.patch(e.id, { tags: await decideAll(this.jeff, jpeg, e), tagged: true });
+    await this.each((e) => e.analysis !== ANALYSIS, this.decider, async (e, views) => {
+      const { tags, maybe } = await decideAll(this.decider, views, e, this.o.worlds.get(worldIdOf(e)));
+      this.o.library.patch(e.id, { tags, maybe, analysis: ANALYSIS, ...(e.uploaded && { uploaded: 'base' }) });
     });
-    this.jeff.stop();
-    await this.each((e) => !e.captioned, this.qwen, async (e, jpeg) => {
-      this.o.library.patch(e.id, { caption: await describe(this.qwen, jpeg, e), captioned: true });
+    this.decider.stop();
+    await this.each((e) => !e.captioned, this.writer, async (e, views) => {
+      this.o.library.patch(e.id, { caption: await describe(this.writer, views.whole, e, this.o.language()), captioned: true });
     });
-    this.qwen.stop();
+    this.writer.stop();
   }
 
-  private async each(filter: (e: Entry) => boolean, engine: Engine, work: (e: Entry, jpeg: Buffer) => Promise<void>) {
+  private async each(filter: (e: Entry) => boolean, engine: Engine, work: (e: Entry, views: Views) => Promise<void>) {
     for (;;) {
       if (this.files.size) {
         await this.importFiles();
@@ -202,21 +227,22 @@ export class Pipeline {
         .sort((a, b) => b.takenAt - a.takenAt)[0];
       if (!next) return;
       this.set('thinking');
+      engine.useGpu = this.gameSince === null;
       let png: Buffer;
       try {
         png = await readFinishedPng(next.path);
       } catch {
-        this.o.library.patch(next.id, { tagged: true, captioned: true });
+        this.o.library.patch(next.id, { analysis: ANALYSIS, captioned: true });
         continue;
       }
       try {
-        await work(next, await modelCopy(png, MODEL_IMAGE_SIZE));
+        await work(next, await modelViews(png));
       } catch (e) {
         engine.stop();
         const failures = (this.failures.get(next.id) ?? 0) + 1;
         this.failures.set(next.id, failures);
         // One picture the model chokes on must not block the rest.
-        if (failures >= 3) this.o.library.patch(next.id, { tagged: true, captioned: true });
+        if (failures >= 3) this.o.library.patch(next.id, { analysis: ANALYSIS, captioned: true });
         throw e;
       }
       this.o.onChange();
@@ -236,10 +262,31 @@ export class Pipeline {
   }
 
   private async exchange(cloud: Cloud) {
-    const { library } = this.o;
+    const { library, worlds } = this.o;
+
+    // What other devices changed comes first, so that nothing below writes over it.
+    for (const { id, editedAt, ...edit } of await cloud.editsSince(library.lastPull)) {
+      const mine = library.get(id);
+      if (mine && !mine.editPending && (mine.editedAt ?? 0) < editedAt) library.patch(id, { ...cleanEdit(edit), editedAt });
+      library.lastPull = Math.max(library.lastPull, editedAt);
+    }
+    for (const w of await cloud.worldsSince(worlds.lastPull)) {
+      worlds.merge(w);
+      worlds.lastPull = Math.max(worlds.lastPull, w.editedAt);
+    }
+
+    for (const w of worlds.pending()) {
+      await cloud.pushWorld(w);
+      worlds.pushed(w);
+    }
+    for (const e of library.all().filter((e) => e.editPending && e.uploaded)) {
+      const { editedAt } = e;
+      await cloud.pushEdit(e.id, { ...cleanEdit(e), editedAt: editedAt! });
+      if (e.editedAt === editedAt) library.patch(e.id, { editPending: false });
+    }
 
     for (const e of library.all()) {
-      const target = e.tagged && e.captioned ? 'full' : 'base';
+      const target = e.analysis === ANALYSIS && e.captioned ? 'full' : 'base';
       if (e.deleted || e.uploaded === target || e.uploaded === 'full') continue;
       this.set('uploading');
       let media: { thumb: Buffer; image: Buffer } | undefined;
@@ -250,18 +297,7 @@ export class Pipeline {
       }
       await cloud.upload(shared(e), media);
       library.patch(e.id, { uploaded: target });
-    }
-
-    for (const e of library.all().filter((e) => e.editPending)) {
-      const { editedAt, favorite, note, deleted } = e;
-      if (e.uploaded) await cloud.pushEdit(e.id, { favorite, note, deleted, editedAt: editedAt! });
-      if (e.editedAt === editedAt) library.patch(e.id, { editPending: false });
-    }
-
-    for (const { id, ...edit } of await cloud.editsSince(library.lastPull)) {
-      const mine = library.get(id);
-      if (mine && !mine.editPending && (mine.editedAt ?? 0) < edit.editedAt) library.patch(id, edit);
-      library.lastPull = Math.max(library.lastPull, edit.editedAt);
+      if (e.editPending) this.again = true;
     }
   }
 
@@ -272,13 +308,13 @@ export class Pipeline {
   stop() {
     clearTimeout(this.retry);
     for (const w of this.watchers.values()) w.close();
-    this.jeff.stop();
-    this.qwen.stop();
+    this.decider.close();
+    this.writer.close();
   }
 }
 
-/** The part of an entry that may leave this computer: no local paths, no bookkeeping. */
-export function shared(e: Entry): Omit<Shot, 'favorite' | 'note' | 'deleted' | 'editedAt'> {
-  const { id, file, takenAt, width, height, x, y, z, facing, dimension, biome, gameVersion, world, tags, caption } = e;
-  return { id, file, takenAt, width, height, x, y, z, facing, dimension, biome, gameVersion, world, tags, caption };
+/** What the computer found out about a shot, and may leave it: no local paths, no bookkeeping, no user edits. */
+export function shared(e: Entry): Shot {
+  const { id, file, takenAt, width, height, x, y, z, facing, dimension, biome, gameVersion, world, tags, maybe, caption } = e;
+  return { id, file, takenAt, width, height, x, y, z, facing, dimension, biome, gameVersion, world, tags, maybe, caption };
 }

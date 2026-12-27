@@ -24,7 +24,7 @@ before(async () => {
   eva = await signInWithGoogle(idToken('eva'));
 });
 
-const shot = { id: 'abc123', file: '2026-07-17_23.52.29.png', takenAt: 1784325149000, width: 1920, height: 1201, x: -12.345, y: 115, z: -67.8 };
+const shot = { id: 'abc123', file: '2026-01-02_03.04.05.png', takenAt: 1767319445000, width: 1920, height: 1201, x: -12.345, y: 115, z: -67.8 };
 const media = { thumb: Buffer.alloc(9000, 1), image: Buffer.alloc(300_000, 2) };
 
 test('uploads, then adds what the AI saw without touching the edits made on the phone', async () => {
@@ -34,8 +34,22 @@ test('uploads, then adds what the AI saw without touching the edits made on the 
   await pc.upload({ ...shot, caption: 'Un portal.', tags: { sky: { value: 'none', p: 0.9 } } });
 
   const other = new Cloud(ana);
-  assert.deepEqual(await other.editsSince(0), [{ id: shot.id, favorite: true, note: 'portal', editedAt: 100 }]);
+  assert.deepEqual(await other.editsSince(0), [
+    { id: shot.id, favorite: true, note: 'portal', editedAt: 100, x: shot.x, y: shot.y, z: shot.z },
+  ]);
   assert.deepEqual(await other.editsSince(100), []);
+});
+
+test('worlds and corrections travel between computers', async () => {
+  const pc = new Cloud(ana);
+  await pc.pushWorld({ id: 'w1', name: 'pruebas', seed: '8633425267723862481', version: '26.4.1', editedAt: 150 });
+  assert.deepEqual(await new Cloud(ana).worldsSince(0), [
+    { id: 'w1', name: 'pruebas', seed: '8633425267723862481', version: '26.4.1', editedAt: 150 },
+  ]);
+  await pc.pushEdit(shot.id, { worldId: 'w1', structure: 'nether_portal', x: -12, y: 115, z: -68, editedAt: 160 });
+  const [edit] = await pc.editsSince(100);
+  assert.equal(edit.structure, 'nether_portal');
+  assert.equal(edit.x, -12);
 });
 
 test('accounts cannot reach each other', async () => {
@@ -46,6 +60,6 @@ test('accounts cannot reach each other', async () => {
 test('deleting removes the picture and leaves a mark for the other computers', async () => {
   const pc = new Cloud(ana);
   await pc.pushEdit(shot.id, { deleted: true, editedAt: 200 });
-  const [edit] = await pc.editsSince(100);
+  const [edit] = await pc.editsSince(170);
   assert.equal(edit.deleted, true);
 });

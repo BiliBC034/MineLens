@@ -1,6 +1,8 @@
 <script lang="ts">
-  import type { Shot } from '@minelens/core';
-  import { coordsText, dimensionOf, shortDay, timeText } from './lib/format.ts';
+  import { type Shot, dimensionOf, structureOf } from '@minelens/core';
+  import StructureIcon from './StructureIcon.svelte';
+  import { coordsText, shortDay, timeText } from './lib/format.ts';
+  import { t } from './lib/i18n.svelte.ts';
   import type { Source } from './lib/source.ts';
 
   let {
@@ -14,9 +16,10 @@
 </script>
 
 <div class="gallery">
-  {#if total !== null}<p class="count">{shots.length} de {total} capturas</p>{/if}
+  {#if total !== null}<p class="count">{t('countOf', { n: shots.length, total })}</p>{/if}
   <ul>
     {#each shots as s, i (s.id)}
+      {const structure = $derived(structureOf(s))}
       <li>
         <!-- Days flow one after another, so that a day with one picture does not take a whole row. -->
         <time class={{ first: isFirstOfDay(i) }} datetime={new Date(s.takenAt).toISOString()}>
@@ -25,12 +28,13 @@
         <button onclick={() => onopen(s.id)}>
           <img
             src={source.thumb(s)}
-            alt={s.caption ?? `Captura de las ${timeText(s.takenAt)}`}
+            alt={s.caption ?? t('shotAt', { t: timeText(s.takenAt) })}
             loading="lazy"
             width="480"
             height="300"
           />
-          {#if s.favorite}<span class="star" aria-label="Favorita">★</span>{/if}
+          {#if s.favorite}<span class="star" aria-label={t('favorite')}>★</span>{/if}
+          {#if structure}<span class="structure"><StructureIcon id={structure} size={28} /></span>{/if}
           {#if coordsText(s)}
             <span class="coords pixel" style:--dimension="var(--{dimensionOf(s)}, var(--edge))">{coordsText(s)}</span>
           {/if}
@@ -98,6 +102,14 @@
     color: #f4f1ec;
     font-size: 1.25rem;
     line-height: 1.2;
+  }
+  .structure {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    padding: 3px;
+    background: rgb(15 14 18 / 0.82);
+    line-height: 0;
   }
   .star {
     position: absolute;

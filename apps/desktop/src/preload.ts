@@ -14,15 +14,21 @@ const on = (name: string) => (cb: (value: unknown) => void) => {
 
 const bridge = {
   shots: call('shots'),
+  worlds: call('worlds'),
   status: call('status'),
   edit: call('edit'),
+  saveWorld: call('saveWorld'),
+  localWorlds: call('localWorlds'),
   setting: call('setting'),
   connect: call('connect'),
   disconnect: call('disconnect'),
   installAi: call('installAi'),
+  installUpdate: call('installUpdate'),
+  uninstall: call('uninstall'),
   addFolder: call('addFolder'),
   reveal: call('reveal'),
   onShots: on('shots-changed'),
+  onWorlds: on('worlds-changed'),
   onStatus: on('status-changed'),
 } as unknown as Bridge;
 

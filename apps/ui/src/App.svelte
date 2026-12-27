@@ -1,73 +1,100 @@
 <script lang="ts">
-  import type { Shot, Status } from '@minelens/core';
-  import { decisionLabel, hasCoords } from '@minelens/core';
+  import type { Shot, Status, World } from '@minelens/core';
+  import { decisionLabel, dimensionOf, findPlaces, hasCoords, worldIdOf } from '@minelens/core';
+  import { Capacitor } from '@capacitor/core';
   import type { User } from 'firebase/auth';
   import Connect from './Connect.svelte';
   import Detail from './Detail.svelte';
   import Gallery from './Gallery.svelte';
-  import Login from './Login.svelte';
+  import Glyph from './Glyph.svelte';
+  import Landing from './Landing.svelte';
   import MapView from './MapView.svelte';
   import Settings from './Settings.svelte';
-  import { dimensionName, dimensionOf, plain, searchText } from './lib/format.ts';
+  import SignIn from './SignIn.svelte';
+  import Structures from './Structures.svelte';
+  import Worlds from './Worlds.svelte';
+  import { dimensionName, plain, searchText } from './lib/format.ts';
+  import { getLang, setLang, t } from './lib/i18n.svelte.ts';
   import { type Source, bridge, desktopSource } from './lib/source.ts';
 
-  type View = 'gallery' | 'map' | 'settings';
+  type View = 'captures' | 'structures' | 'map' | 'worlds' | 'settings';
+  const VIEWS: View[] = ['captures', 'structures', 'map', 'worlds', 'settings'];
 
   const connecting = location.hash.startsWith('#/conectar');
+  const native = Capacitor.isNativePlatform();
 
   let source = $state.raw<Source | null>(bridge ? desktopSource(bridge) : null);
   let user = $state.raw<User | null | undefined>(bridge ? null : undefined);
   let status = $state.raw<Status | null>(null);
   let shots = $state.raw<Shot[] | null>(null);
+  let worlds = $state.raw<World[]>([]);
   let error = $state('');
 
-  let view = $state<View>('gallery');
+  let view = $state<View>('captures');
   let text = $state('');
   let dimension = $state('');
   let scene = $state('');
-  let world = $state('');
   let only = $state<'' | 'coords' | 'favorite'>('');
+  /** Shared by every section: '' is all of them, '-' those without one. */
+  let world = $state('');
   let openId = $state<string | null>(null);
+  /** The place the map should show when it opens. */
+  let focus = $state<string | null>(null);
 
   if (bridge) {
-    void bridge.status().then((s) => (status = s));
+    void bridge.status().then((s) => {
+      status = s;
+      setLang(s.settings.language);
+    });
     bridge.onStatus((s) => (status = s));
   } else {
     void import('./lib/cloud.ts').then(({ auth, cloudSource }) =>
       auth.onAuthStateChanged((u) => {
         user = u;
         shots = null;
+        worlds = [];
         source = u ? cloudSource(u.uid) : null;
       }),
     );
   }
 
-  $effect(() => source?.subscribe((s) => (shots = [...s].sort((a, b) => b.takenAt - a.takenAt)), (m) => (error = m)));
+  $effect(() =>
+    source?.subscribe(
+      (s) => (shots = [...s].sort((a, b) => b.takenAt - a.takenAt)),
+      (w) => (worlds = [...w].sort((a, b) => a.name.localeCompare(b.name))),
+      (m) => (error = m),
+    ),
+  );
 
-  const index = $derived(new Map((shots ?? []).map((s) => [s.id, searchText(s)])));
+  const byId = $derived(new Map(worlds.map((w) => [w.id, w])));
+  const all = $derived(shots ?? []);
+  const inWorld = $derived(all.filter((s) => !world || (worldIdOf(s) ?? '-') === world));
+  const places = $derived(findPlaces(all, worlds));
+
+  const index = $derived(new Map(all.map((s) => [s.id, searchText(s, byId)])));
   const words = $derived(plain(text).split(/\s+/).filter(Boolean));
   const found = $derived(
-    (shots ?? []).filter(
+    inWorld.filter(
       (s) =>
         (!dimension || dimensionOf(s) === dimension) &&
         (!scene || s.tags?.scene?.value === scene) &&
-        (!world || s.world === world) &&
         (only !== 'coords' || hasCoords(s)) &&
         (only !== 'favorite' || s.favorite) &&
         words.every((w) => index.get(s.id)!.includes(w)),
     ),
   );
   const unique = (values: (string | undefined)[]) => [...new Set(values.filter((v) => v !== undefined))].sort();
-  const dimensions = $derived(unique((shots ?? []).map(dimensionOf)));
-  const scenes = $derived(unique((shots ?? []).map((s) => s.tags?.scene?.value)));
-  const worlds = $derived(unique((shots ?? []).map((s) => s.world)));
-  const filtered = $derived(Boolean(text || dimension || scene || world || only));
+  const dimensions = $derived(unique(all.map(dimensionOf)));
+  const scenes = $derived(unique(all.map((s) => s.tags?.scene?.value)));
+  const filtered = $derived(Boolean(text || dimension || scene || only || world));
 
-  const position = $derived(found.findIndex((s) => s.id === openId));
-  const open = $derived(position >= 0 ? found[position] : ((shots ?? []).find((s) => s.id === openId) ?? null));
+  // The arrows walk through whatever list the picture was opened from.
+  const list = $derived(view === 'captures' ? found : inWorld);
+  const position = $derived(list.findIndex((s) => s.id === openId));
+  const open = $derived(position >= 0 ? list[position] : (all.find((s) => s.id === openId) ?? null));
 
   function clear() {
-    text = dimension = scene = world = only = '';
+    text = dimension = scene = only = world = '';
   }
 
   // The phone's back button closes the picture instead of leaving the app.
@@ -81,23 +108,24 @@
   }
 
   const step = (n: number) => {
-    const next = found[position + n];
+    const next = list[position + n];
     if (next) openId = next.id;
   };
 
-  const views: [View, string][] = [
-    ['gallery', 'Capturas'],
-    ['map', 'Mapa'],
-    ['settings', bridge ? 'Ajustes' : 'Cuenta'],
-  ];
+  function showOnMap(id: string) {
+    const place = places.find((p) => p.id === id);
+    if (place) world = place.worldId ?? '-';
+    focus = id;
+    view = 'map';
+  }
 
   const statusText = $derived.by(() => {
     if (!status) return '';
-    if (status.busy === 'importing') return `Leyendo capturas, quedan ${status.pending}`;
-    if (status.busy === 'thinking') return `Jeff está mirando, quedan ${status.pending}`;
-    if (status.busy === 'uploading') return 'Subiendo a tu nube';
-    if (status.ai === 'downloading') return `Descargando la IA, ${Math.round(status.aiProgress * 100)} %`;
-    return status.game ? 'Minecraft abierto' : 'Esperando a Minecraft';
+    if (status.busy === 'importing') return t('stImporting', { n: status.pending });
+    if (status.busy === 'thinking') return t('stThinking', { n: status.pending });
+    if (status.busy === 'uploading') return t('stUploading');
+    if (status.ai === 'downloading') return t('stDownloading', { n: Math.round(status.aiProgress * 100) });
+    return status.game ? t('stPlaying') : t('stWaiting');
   });
 </script>
 
@@ -106,17 +134,18 @@
 {#if connecting && !bridge}
   <Connect />
 {:else if !bridge && user === undefined}
-  <p class="wait">Abriendo…</p>
+  <p class="wait">{t('loading')}</p>
 {:else if !source}
-  <Login />
+  {#if native}<SignIn full />{:else}<Landing />{/if}
 {:else}
   <div class="shell">
     <header>
       <h1 class="pixel">MineLens</h1>
-      <nav aria-label="Secciones">
-        {#each views as [id, label] (id)}
+      <nav aria-label={t('sections')}>
+        {#each VIEWS as id (id)}
           <button class={{ on: view === id }} aria-current={view === id ? 'page' : undefined} onclick={() => (view = id)}>
-            {label}
+            <Glyph name={id} />
+            <span>{t(id)}</span>
           </button>
         {/each}
       </nav>
@@ -125,62 +154,63 @@
       {/if}
     </header>
 
-    {#if view !== 'settings' && shots?.length}
+    {#if view === 'captures' && all.length}
       <form class="filters" onsubmit={(e) => e.preventDefault()}>
         <label class="search">
-          <span class="sr">Buscar</span>
-          <input type="search" bind:value={text} placeholder="Busca «torre», «nether», «julio»…" />
+          <span class="sr">{t('search')}</span>
+          <input type="search" bind:value={text} placeholder={t('searchHint')} />
         </label>
+        {#if worlds.length}
+          <select bind:value={world} aria-label={t('world')}>
+            <option value="">{t('allWorlds')}</option>
+            {#each worlds as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
+            <option value="-">{t('noWorld')}</option>
+          </select>
+        {/if}
         {#if dimensions.length > 1}
-          <select bind:value={dimension} aria-label="Dimensión">
-            <option value="">Todas las dimensiones</option>
+          <select bind:value={dimension} aria-label={t('allDimensions')}>
+            <option value="">{t('allDimensions')}</option>
             {#each dimensions as d (d)}<option value={d}>{dimensionName(d)}</option>{/each}
           </select>
         {/if}
         {#if scenes.length > 1}
-          <select bind:value={scene} aria-label="Escena">
-            <option value="">Todas las escenas</option>
-            {#each scenes as s (s)}<option value={s}>{decisionLabel('scene', s)}</option>{/each}
+          <select bind:value={scene} aria-label={t('allScenes')}>
+            <option value="">{t('allScenes')}</option>
+            {#each scenes as s (s)}<option value={s}>{decisionLabel('scene', s, getLang())}</option>{/each}
           </select>
         {/if}
-        {#if worlds.length > 1}
-          <select bind:value={world} aria-label="Mundo o servidor">
-            <option value="">Todos los mundos</option>
-            {#each worlds as w (w)}<option value={w}>{w}</option>{/each}
-          </select>
-        {/if}
-        <select bind:value={only} aria-label="Mostrar">
-          <option value="">Con y sin coordenadas</option>
-          <option value="coords">Solo con coordenadas</option>
-          <option value="favorite">Solo favoritas</option>
+        <select bind:value={only} aria-label={t('show')}>
+          <option value="">{t('showAll')}</option>
+          <option value="coords">{t('onlyCoords')}</option>
+          <option value="favorite">{t('onlyFavorites')}</option>
         </select>
       </form>
     {/if}
 
     <main>
-      {#if error}<p class="error" role="alert">No se han podido cargar las capturas: {error}</p>{/if}
+      {#if error}<p class="error" role="alert">{t('loadError', { e: error })}</p>{/if}
       {#if view === 'settings'}
-        <Settings {status} {user} count={shots?.length ?? 0} />
+        <Settings {status} {user} count={all.length} />
       {:else if shots === null}
-        {#if !error}<p class="wait">Cargando tus capturas…</p>{/if}
-      {:else if shots.length === 0}
+        {#if !error}<p class="wait">{t('loading')}</p>{/if}
+      {:else if view === 'worlds'}
+        <Worlds {worlds} shots={all} {places} {source} />
+      {:else if view === 'structures'}
+        <Structures {places} {worlds} {source} bind:world onopen={show} onmap={showOnMap} />
+      {:else if view === 'map'}
+        <MapView shots={all} {places} {worlds} {source} bind:world bind:focus onopen={show} />
+      {:else if all.length === 0}
         <section class="empty">
-          <h2 class="pixel">Aún no hay capturas</h2>
-          {#if bridge}
-            <p>Pulsa F2 en Minecraft. Si tienes F3 abierto, también se guardan las coordenadas.</p>
-          {:else}
-            <p>Instala MineLens en tu ordenador y conéctalo con esta misma cuenta. Tus capturas aparecerán aquí solas.</p>
-          {/if}
+          <h2 class="pixel">{t('emptyTitle')}</h2>
+          <p>{bridge ? t('emptyDesktop') : t('emptyWeb')}</p>
         </section>
       {:else if found.length === 0}
         <section class="empty">
-          <h2 class="pixel">Nada coincide</h2>
-          <button class="btn" onclick={clear}>Quitar filtros</button>
+          <h2 class="pixel">{t('noMatch')}</h2>
+          <button class="btn" onclick={clear}>{t('clearFilters')}</button>
         </section>
-      {:else if view === 'gallery'}
-        <Gallery shots={found} {source} total={filtered ? shots.length : null} onopen={show} />
       {:else}
-        <MapView shots={found} {source} onopen={show} />
+        <Gallery shots={found} {source} total={filtered ? all.length : null} onopen={show} />
       {/if}
     </main>
   </div>
@@ -189,8 +219,9 @@
     <Detail
       shot={open}
       {source}
+      {worlds}
       hasPrevious={position > 0}
-      hasNext={position >= 0 && position < found.length - 1}
+      hasNext={position >= 0 && position < list.length - 1}
       onstep={step}
       onclose={hide}
     />
@@ -223,12 +254,18 @@
     align-self: end;
   }
   nav button {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     min-height: 44px;
-    padding: 0 0.9rem;
+    padding: 0 0.8rem;
     background: none;
     border: 0;
     border-bottom: 3px solid transparent;
     color: var(--dim);
+  }
+  nav button:hover {
+    color: var(--text);
   }
   nav button.on {
     color: var(--text);
@@ -256,11 +293,6 @@
   .filters input,
   .filters select {
     width: 100%;
-    height: 40px;
-    padding: 0 0.7rem;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 2px;
   }
   .filters select {
     width: auto;
@@ -271,50 +303,48 @@
     min-height: 0;
     overflow: auto;
   }
-  .wait,
-  .empty {
+  .wait {
     display: grid;
-    gap: 0.75rem;
     place-content: center;
-    justify-items: center;
     min-height: 60vh;
-    padding: 1.5rem;
-    text-align: center;
     color: var(--dim);
-  }
-  .empty h2 {
-    font-size: 2.25rem;
-    line-height: 1;
-    font-weight: 400;
-    color: var(--text);
-  }
-  .empty p {
-    max-width: 34rem;
   }
   .error {
     padding: 1rem 1.25rem;
     color: var(--bad);
   }
-  @media (max-width: 640px) {
+  @media (max-width: 760px) {
     header {
-      flex-wrap: wrap;
-      gap: 0 1rem;
+      gap: 1rem;
       padding-inline: 1rem;
     }
     h1 {
-      padding-bottom: 0;
+      padding-bottom: 0.6rem;
     }
+    /* Within reach of the thumb. */
     nav {
-      order: 3;
-      width: 100%;
+      position: fixed;
+      inset: auto 0 0;
+      z-index: 5;
+      gap: 0;
+      padding-bottom: env(safe-area-inset-bottom);
+      background: var(--panel);
+      border-top: 1px solid var(--line);
     }
     nav button {
-      flex: 1;
-      padding: 0 0.25rem;
-    }
-    .status {
-      flex: 1;
+      flex: 1 1 0;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.2rem;
+      min-width: 0;
+      min-height: 58px;
       padding: 0;
+      border-bottom: 0;
+      border-top: 3px solid transparent;
+      font-size: 0.78rem;
+    }
+    main {
+      padding-bottom: calc(60px + env(safe-area-inset-bottom));
     }
     .filters {
       padding-inline: 1rem;

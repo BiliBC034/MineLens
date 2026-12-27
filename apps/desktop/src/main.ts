@@ -1,7 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Settings, Shot, ShotEdit, Status } from '@minelens/core';
+import {
+  cleanEdit,
+  guessLang,
+  type Key,
+  LANGS,
+  type Settings,
+  type Shot,
+  type ShotEdit,
+  type Status,
+  translate,
+  type World,
+} from '@minelens/core';
 import {
   app,
   BrowserWindow,
@@ -18,16 +29,24 @@ import {
 } from 'electron';
 import { setAutostart, startedHidden } from './autostart.ts';
 import { Cloud, type Session, signInWithGoogle } from './cloud.ts';
+import { findGameDirs } from './folders.ts';
 import { GameWatcher } from './game.ts';
 import { Installer } from './installer.ts';
 import { type Entry, Library } from './library.ts';
 import { requestGoogleToken } from './link.ts';
+import { MODEL_FILES } from './models.ts';
 import { Pipeline, shared } from './pipeline.ts';
+import { listSaves } from './saves.ts';
 import { selfTest } from './selftest.ts';
 import { JsonFile } from './store.ts';
+import { uninstall } from './uninstall.ts';
+import { Updates } from './updates.ts';
+import { Worlds } from './worlds.ts';
 
 const testing = process.argv.includes('--self-test');
-if (!testing && !app.requestSingleInstanceLock()) app.exit();
+const leaving = process.argv.includes('--uninstall');
+// Asking for the lock already hands our arguments to the copy that is running.
+const alone = testing || app.requestSingleInstanceLock();
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -43,10 +62,16 @@ const config = new JsonFile(path.join(data, 'config.json'), {
   autostart: true,
   openWithGame: false,
   notify: true,
+  language: '' as Settings['language'] | '',
+  /** Left by an update that restarts the app: whether to show the window, and until when that matters. */
+  restart: { attended: false, until: 0 },
   gameDirs: [] as string[],
   session: '',
 });
 const library = new Library(path.join(data, 'library.json'));
+const worlds = new Worlds(path.join(data, 'worlds.json'));
+const language = () => config.data.language || guessLang(app.getPreferredSystemLanguages());
+const t = (key: Key, vars?: Record<string, string | number>) => translate(language(), key, vars);
 
 let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -61,8 +86,19 @@ const installer = new Installer(path.join(data, 'models'), (fraction) => {
   statusChanged();
 });
 
+const updates = new Updates(
+  statusChanged,
+  () => !window && !game.isRunning && !pipeline.busy,
+  (attended) => {
+    config.data.restart = { attended, until: Date.now() + 5 * 60_000 };
+    config.flush();
+  },
+);
+
 const pipeline = new Pipeline({
   library,
+  worlds,
+  language,
   installer,
   binDir: path.join(resources, 'llama'),
   modelDir: path.join(data, 'models'),
@@ -73,8 +109,8 @@ const pipeline = new Pipeline({
   onChange: statusChanged,
   onNewShot: (e) => {
     if (!config.data.notify || !Notification.isSupported()) return;
-    const where = e.x === undefined ? 'Sin coordenadas en pantalla' : `${Math.floor(e.x)} / ${Math.floor(e.y!)} / ${Math.floor(e.z!)}`;
-    const n = new Notification({ title: 'Captura guardada', body: where, icon: pipeline.thumb(e.id), silent: true });
+    const where = e.x === undefined ? t('ntNoCoords') : `${Math.floor(e.x)} / ${Math.floor(e.y!)} / ${Math.floor(e.z!)}`;
+    const n = new Notification({ title: t('ntSaved'), body: where, icon: pipeline.thumb(e.id), silent: true });
     n.on('click', () => showWindow());
     n.show();
   },
@@ -90,7 +126,7 @@ const game = new GameWatcher(
     pipeline.scan();
     if (config.data.openWithGame) showWindow(true);
     else if (config.data.notify && Notification.isSupported()) {
-      new Notification({ title: 'MineLens está en marcha', body: 'Guardaré cada captura que hagas con F2.', silent: true }).show();
+      new Notification({ title: t('ntRunning'), body: t('ntRunningText'), silent: true }).show();
     }
     setTimeout(statusChanged);
   },
@@ -107,13 +143,18 @@ function status(): Status {
     game: game.isRunning,
     busy: pipeline.busy,
     pending: pipeline.pending,
+    unsynced: library.all().filter((e) => !e.deleted && !e.uploaded).length,
     error: aiError || pipeline.error,
     folders: pipeline.folders,
     ai: installer.isInstalled ? 'ready' : downloading ? 'downloading' : 'missing',
     aiProgress,
+    aiSize: MODEL_FILES.reduce((n, f) => n + f.size, 0),
     account: cloud?.session.email ?? null,
-    settings: { autostart, openWithGame, notify },
+    settings: { autostart, openWithGame, notify, language: language() },
     version: app.getVersion(),
+    platform:
+      process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : process.env.APPIMAGE ? 'appimage' : 'deb',
+    update: updates.state,
   };
 }
 
@@ -121,7 +162,7 @@ const visible = (): Shot[] =>
   library
     .all()
     .filter((e) => !e.deleted)
-    .map((e) => ({ ...shared(e), favorite: e.favorite, note: e.note, editedAt: e.editedAt }));
+    .map((e) => ({ ...shared(e), ...cleanEdit(e), editedAt: e.editedAt }));
 
 /** At most a few updates per second reach the window. */
 function throttled(fn: () => void) {
@@ -135,7 +176,7 @@ function throttled(fn: () => void) {
 }
 const sendStatus = throttled(() => {
   window?.webContents.send('status-changed', status());
-  tray?.setToolTip(game.isRunning ? 'MineLens: Minecraft abierto' : 'MineLens');
+  tray?.setToolTip(game.isRunning ? `MineLens: ${t('stPlaying')}` : 'MineLens');
 });
 function statusChanged() {
   sendStatus();
@@ -143,6 +184,10 @@ function statusChanged() {
 library.on(
   'change',
   throttled(() => window?.webContents.send('shots-changed', visible())),
+);
+worlds.on(
+  'change',
+  throttled(() => window?.webContents.send('worlds-changed', worlds.all())),
 );
 
 function saveSession(session: Session | null) {
@@ -165,6 +210,7 @@ function signOut() {
   cloud = null;
   saveSession(null);
   library.resetSync();
+  worlds.resetSync();
   statusChanged();
 }
 
@@ -239,21 +285,32 @@ function handle<A extends unknown[]>(name: string, fn: (...args: A) => unknown) 
 
 handle('shots', visible);
 handle('status', status);
-handle('edit', (id: string, { favorite, note, deleted }: ShotEdit) => {
-  const edit = Object.fromEntries(Object.entries({ favorite, note, deleted }).filter(([, v]) => v !== undefined));
-  library.edit(id, edit);
+handle('worlds', () => worlds.all());
+handle('edit', (id: string, edit: ShotEdit) => {
+  library.edit(id, cleanEdit(edit));
   pipeline.kick();
 });
-handle('setting', (key: keyof Settings, value: boolean) => {
-  if (!['autostart', 'openWithGame', 'notify'].includes(key)) return;
-  config.data[key] = value === true;
+handle('saveWorld', ({ id, name, seed, version, deleted }: World) => {
+  worlds.save({ id, name, seed, version, deleted, editedAt: 0 });
+  pipeline.kick();
+});
+handle('localWorlds', () => listSaves(findGameDirs(config.data.gameDirs)));
+handle('setting', (key: keyof Settings, value: Settings[keyof Settings]) => {
+  if (key === 'language') {
+    if (typeof value !== 'string' || !(value in LANGS)) return;
+    config.data.language = value;
+    createTrayMenu();
+  } else if (['autostart', 'openWithGame', 'notify'].includes(key)) {
+    config.data[key] = value === true;
+    if (key === 'autostart') setAutostart(config.data.autostart);
+  }
   config.save();
-  if (key === 'autostart') setAutostart(config.data.autostart);
   statusChanged();
 });
 handle('connect', async () => {
-  const session = await signInWithGoogle(await requestGoogleToken((url) => void shell.openExternal(url)));
+  const session = await signInWithGoogle(await requestGoogleToken((url) => void shell.openExternal(url), language()));
   library.resetSync();
+  worlds.resetSync();
   cloud = new Cloud(session);
   saveSession(session);
   showWindow();
@@ -262,9 +319,11 @@ handle('connect', async () => {
 });
 handle('disconnect', signOut);
 handle('installAi', () => void installAi());
+handle('installUpdate', () => updates.install(true));
+handle('uninstall', leave);
 handle('addFolder', async () => {
   const { filePaths } = await dialog.showOpenDialog({
-    title: 'Elige la carpeta del juego o la de «screenshots»',
+    title: t('pickFolder'),
     properties: ['openDirectory', 'showHiddenFiles'],
   });
   if (!filePaths[0]) return;
@@ -283,18 +342,29 @@ function createTray() {
   const icon = nativeImage.createFromPath(path.join(uiDir, 'icon-256.png')).resize({ width: 18, height: 18 });
   tray = new Tray(icon);
   tray.setToolTip('MineLens');
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: 'Abrir MineLens', click: () => showWindow() },
-      { type: 'separator' },
-      { label: 'Salir', click: () => app.quit() },
-    ]),
-  );
+  createTrayMenu();
   tray.on('click', () => showWindow());
 }
 
+function leave() {
+  quitting = true;
+  pipeline.stop();
+  uninstall();
+}
+
+function createTrayMenu() {
+  tray?.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: t('trayOpen'), click: () => showWindow() },
+      { type: 'separator' },
+      { label: t('trayQuit'), click: () => app.quit() },
+    ]),
+  );
+}
+
 app.on('second-instance', (_e, argv) => {
-  if (!argv.includes('--hidden')) showWindow();
+  if (argv.includes('--uninstall')) leave();
+  else if (!argv.includes('--hidden')) showWindow();
 });
 app.on('activate', () => showWindow());
 // Closing the window leaves the app in the tray, waiting for the game.
@@ -305,11 +375,17 @@ app.on('before-quit', () => {
   game.stop();
   pipeline.stop();
   library.flush();
+  worlds.flush();
   config.flush();
 });
 
 // Not a top-level await: Electron only becomes ready once this module has finished loading.
 void app.whenReady().then(() => {
+  // Only here: macOS ignores an exit that comes before the app is ready, and the process would stay behind.
+  if (!alone) {
+    app.exit(0);
+    return;
+  }
   if (testing) {
     selfTest(path.join(resources, 'llama')).then(
       () => app.exit(0),
@@ -320,15 +396,26 @@ void app.whenReady().then(() => {
     );
     return;
   }
+  if (leaving) {
+    leave();
+    return;
+  }
   serveFiles();
   restoreSession();
   createTray();
   setAutostart(config.data.autostart);
-  if (!startedHidden()) showWindow();
+  const { restart } = config.data;
+  const updated = restart.until > Date.now();
+  if (updated ? restart.attended : !startedHidden()) showWindow();
+  if (restart.until) {
+    config.data.restart = { attended: false, until: 0 };
+    config.save();
+  }
   game.start();
   pipeline.scan();
   pipeline.kick();
   void installAi();
+  updates.start();
   // New instances, and changes made on the phone.
   setInterval(() => {
     pipeline.scan();

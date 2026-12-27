@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from './lib/i18n.svelte.ts';
+
   /** Opened by the desktop app in the user's own browser: signs in and hands Google's token back to it. */
   const params = new URLSearchParams(location.hash.split('?')[1]);
   const port = Number(params.get('port'));
@@ -16,7 +18,7 @@
     try {
       const { signInWithGoogle } = await import('./lib/cloud.ts');
       const result = await signInWithGoogle();
-      if (!result) throw new Error('Google no ha devuelto la credencial.');
+      if (!result) throw new Error(t('linkFailed'));
       idToken = result;
       setTimeout(() => form?.submit());
     } catch (e) {
@@ -27,16 +29,16 @@
 </script>
 
 <main>
-  <h1 class="pixel">Conectar este ordenador</h1>
+  <h1 class="pixel">{t('linkTitle')}</h1>
   {#if valid}
-    <p>MineLens subirá tus capturas a tu cuenta para que las veas en el móvil y en la web. Hazlo solo si acabas de pulsar «Conectar» en la app.</p>
-    <button class="btn main" onclick={connect} disabled={busy}>{busy ? 'Conectando…' : 'Conectar con Google'}</button>
+    <p>{t('linkText')}</p>
+    <button class="btn main" onclick={connect} disabled={busy}>{t(busy ? 'linkBusy' : 'connect')}</button>
     <form bind:this={form} method="post" action="http://127.0.0.1:{port}/callback" hidden>
       <input name="state" value={token} />
       <input name="id_token" value={idToken} />
     </form>
   {:else}
-    <p>Este enlace no es válido. Vuelve a MineLens en tu ordenador y pulsa «Conectar».</p>
+    <p>{t('linkInvalid')}</p>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 </main>

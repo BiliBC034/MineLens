@@ -8,3 +8,5 @@ vendor/
 *.jks
 .env*
 .DS_Store
+apps/desktop/release-old/
+apps/desktop/old-version.json

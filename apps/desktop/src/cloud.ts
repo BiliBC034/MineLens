@@ -1,4 +1,4 @@
-import type { Shot, ShotEdit } from '@minelens/core';
+import { EDITABLE, type Shot, type ShotEdit, type World } from '@minelens/core';
 import { firebaseConfig } from '@minelens/core/firebase';
 
 type Value =
@@ -8,6 +8,7 @@ type Value =
   | { doubleValue: number }
   | { stringValue: string }
   | { bytesValue: string }
+  | { arrayValue: { values?: Value[] } }
   | { mapValue: { fields: Fields } };
 type Fields = Record<string, Value>;
 
@@ -27,6 +28,7 @@ export function encode(v: unknown): Value {
   if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
   if (typeof v === 'string') return { stringValue: v };
   if (v instanceof Uint8Array) return { bytesValue: Buffer.from(v).toString('base64') };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(encode) } };
   return { mapValue: { fields: encodeFields(v as object) } };
 }
 
@@ -41,6 +43,7 @@ export function encodeFields(o: object): Fields {
 export function decode(v: Value): unknown {
   if ('integerValue' in v) return Number(v.integerValue);
   if ('mapValue' in v) return decodeFields(v.mapValue.fields ?? {});
+  if ('arrayValue' in v) return (v.arrayValue.values ?? []).map(decode);
   return Object.values(v)[0];
 }
 
@@ -95,7 +98,7 @@ export class Cloud {
     return this.token;
   }
 
-  private name(collection: 'shots' | 'images', id: string) {
+  private name(collection: 'shots' | 'images' | 'worlds', id: string) {
     return `${DB}/users/${this.session.uid}/${collection}/${id}`;
   }
 
@@ -122,23 +125,32 @@ export class Cloud {
     await this.commit(writes);
   }
 
-  async editsSince(time: number): Promise<(ShotEdit & { id: string; editedAt: number })[]> {
+  async pushWorld(world: World) {
+    const fields = encodeFields(world);
+    await this.commit([{ update: { name: this.name('worlds', world.id), fields } }]);
+  }
+
+  editsSince(time: number) {
+    return this.changed<ShotEdit & { id: string; editedAt: number }>('shots', time, [...EDITABLE, 'id', 'editedAt']);
+  }
+
+  worldsSince(time: number) {
+    return this.changed<World>('worlds', time);
+  }
+
+  private async changed<T>(collectionId: 'shots' | 'worlds', time: number, only?: string[]): Promise<T[]> {
     const rows = await post<{ document?: { name: string; fields: Fields } }[]>(
       `${FIRESTORE}/users/${this.session.uid}:runQuery`,
       {
         structuredQuery: {
-          select: { fields: ['favorite', 'note', 'deleted', 'editedAt'].map((fieldPath) => ({ fieldPath })) },
-          from: [{ collectionId: 'shots' }],
+          ...(only && { select: { fields: only.map((fieldPath) => ({ fieldPath })) } }),
+          from: [{ collectionId }],
           where: { fieldFilter: { field: { fieldPath: 'editedAt' }, op: 'GREATER_THAN', value: encode(time) } },
           orderBy: [{ field: { fieldPath: 'editedAt' } }],
         },
       },
       await this.auth(),
     );
-    return rows.flatMap((r) =>
-      r.document
-        ? [{ ...decodeFields(r.document.fields), id: r.document.name.split('/').pop()! } as ShotEdit & { id: string; editedAt: number }]
-        : [],
-    );
+    return rows.flatMap((r) => (r.document ? [decodeFields(r.document.fields) as T] : []));
   }
 }

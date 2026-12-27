@@ -13,7 +13,7 @@ before(async () => {
 });
 after(() => env.cleanup());
 
-const shot = { id: 'a1', file: '2026-07-17_23.52.29.png', takenAt: 1, width: 1920, height: 1201, x: -12.345 };
+const shot = { id: 'a1', file: '2026-01-02_03.04.05.png', takenAt: 1, width: 1920, height: 1201, x: -12.345 };
 const bytes = (n) => Bytes.fromUint8Array(new Uint8Array(n));
 const as = (uid) => env.authenticatedContext(uid).firestore();
 
@@ -32,6 +32,17 @@ test('nobody else can read or write them', async () => {
     await assertFails(setDoc(doc(db, 'users/ana/shots/a1'), shot));
     await assertFails(getDoc(doc(db, 'users/ana/images/a1')));
   }
+});
+
+test('worlds follow the same rules', async () => {
+  const world = { id: 'w1', name: 'Mi servidor', seed: '8633425267723862481', version: '26.4.1', editedAt: 1 };
+  const ref = doc(as('ana'), 'users/ana/worlds/w1');
+  await assertSucceeds(setDoc(ref, world));
+  await assertSucceeds(updateDoc(doc(as('ana'), 'users/ana/shots/a1'), { worldId: 'w1', structure: 'swamp_hut', x: -1200, y: 66, z: -640 }));
+  await assertFails(getDoc(doc(as('eva'), 'users/ana/worlds/w1')));
+  await assertFails(setDoc(ref, { ...world, seed: 'x'.repeat(101) }));
+  await assertFails(setDoc(ref, { ...world, name: '' }));
+  await assertFails(updateDoc(doc(as('ana'), 'users/ana/shots/a1'), { x: 'far' }));
 });
 
 test('malformed or oversized data is refused', async () => {

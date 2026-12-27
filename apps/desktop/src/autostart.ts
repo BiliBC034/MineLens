@@ -6,7 +6,8 @@ import { app } from 'electron';
 const HIDDEN = '--hidden';
 
 export const startedHidden = () =>
-  process.argv.includes(HIDDEN) || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
+  process.argv.includes(HIDDEN) ||
+  (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
 
 /** Starts the app in the tray when the computer starts, so that it is there when the game opens. */
 export function setAutostart(on: boolean) {

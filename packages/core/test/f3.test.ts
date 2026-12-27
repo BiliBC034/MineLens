@@ -5,7 +5,7 @@ import { parseF3, readF3 } from '../src/f3.ts';
 import type { Pixels } from '../src/ocr.ts';
 
 /** Draws lines the way the game does, over a noisy background, right- or left-aligned. */
-function render(lines: string[], scale: number, colour = 0xe0, right = true, width = 1920, height = 1080): Pixels {
+function render(lines: string[], scale: number, colour: number | ((line: number, char: number, c: string) => number) = 0xe0, right = true, width = 1920, height = 1080): Pixels {
   const data = new Uint8Array(width * height * 3);
   let seed = 7;
   for (let i = 0; i < data.length; i++) data[i] = (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 200;
@@ -14,7 +14,8 @@ function render(lines: string[], scale: number, colour = 0xe0, right = true, wid
   lines.forEach((line, n) => {
     let x = right ? guiW - 2 - measure(line) : 2;
     const y = 2 + n * 9;
-    for (const c of line) {
+    for (const [n2, c] of [...line].entries()) {
+      const ink = typeof colour === 'number' ? colour : colour(n, n2, c);
       if (c === ' ') {
         x += 4;
         continue;
@@ -28,7 +29,7 @@ function render(lines: string[], scale: number, colour = 0xe0, right = true, wid
             for (let sx = 0; sx < scale; sx++) {
               const px = (x + i) * scale + sx;
               const py = (y + r) * scale + sy;
-              if (px < width && py < height) data.fill(colour, (py * width + px) * 3, (py * width + px) * 3 + 3);
+              if (px < width && py < height) data.fill(ink, (py * width + px) * 3, (py * width + px) * 3 + 3);
             }
           }
         }
@@ -65,6 +66,26 @@ test('reads the classic left-aligned layout with biome', () => {
     render(['XYZ: 12.500 / 64.00000 / 7.300', 'minecraft:the_nether FC: 0', 'Biome: minecraft:crimson_forest'], 2, 0xe0, false),
   );
   assert.deepEqual(info, { x: 12.5, y: 64, z: 7.3, dimension: 'the_nether', biome: 'crimson_forest' });
+});
+
+test('reads the panels of 26.4, with three shades of grey in one line', () => {
+  const lines = [
+    '80 fps T: inf (fifo) @165Hz',
+    '         XYZ: 1591.813 / 64.38731 / 100458.619',
+    '      Facing: east (Towards positive X) (-56.7 / 13.5)',
+    '   Dimension: minecraft:overworld',
+    'Minecraft 26.4.1 (26.4.1/vanilla)',
+  ];
+  const shade = (line: number, char: number, c: string) =>
+    line === 0 || line === 4 || char <= lines[line].indexOf(':') ? 0xe0 : '/()'.includes(c) ? 0xd0 : 0xff;
+  assert.deepEqual(readF3(render(lines, 2, shade, false)), {
+    x: 1591.813,
+    y: 64.38731,
+    z: 100458.619,
+    facing: 'east',
+    dimension: 'overworld',
+    gameVersion: '26.4.1',
+  });
 });
 
 test('reads white HUD text and falls back to the Block line', () => {

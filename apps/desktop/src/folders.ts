@@ -49,8 +49,8 @@ const isDir = (p: string) => {
   }
 };
 
-/** Every `screenshots` folder of the launchers we know, plus the ones learnt from running games. */
-export function findScreenshotFolders(extraGameDirs: string[] = []): string[] {
+/** Every game folder of the launchers we know, plus the ones learnt from running games. */
+export function findGameDirs(extraGameDirs: string[] = []): string[] {
   const games = [...GAME_DIRS, ...extraGameDirs];
   for (const root of INSTANCE_ROOTS) {
     if (!isDir(root)) continue;
@@ -59,6 +59,10 @@ export function findScreenshotFolders(extraGameDirs: string[] = []): string[] {
       games.push(dir, path.join(dir, '.minecraft'), path.join(dir, 'minecraft'));
     }
   }
-  const shots = games.map((g) => path.resolve(g, 'screenshots')).filter(isDir);
-  return [...new Set(shots)];
+  return [...new Set(games.map((g) => path.resolve(g)).filter(isDir))];
 }
+
+export const findScreenshotFolders = (extraGameDirs: string[] = []) =>
+  findGameDirs(extraGameDirs)
+    .map((g) => path.join(g, 'screenshots'))
+    .filter(isDir);

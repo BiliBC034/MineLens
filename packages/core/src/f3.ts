@@ -32,7 +32,9 @@ export function parseF3(lines: string[]): F3Info | null {
   const info: F3Info = { x: num(pos[1]), y: num(pos[2]), z: num(pos[3]) };
   const facing = find(/Facing:\s*(north|south|east|west)/);
   if (facing) info.facing = facing[1] as F3Info['facing'];
-  const dimension = find(/^\s*(?:minecraft:)?([a-z0-9_./-]+(?::[a-z0-9_./-]+)?) FC:\s*\d+/);
+  const dimension =
+    find(/^\s*(?:minecraft:)?([a-z0-9_./-]+(?::[a-z0-9_./-]+)?) FC:\s*\d+/) ??
+    find(/Dimension:\s*(?:minecraft:)?([a-z0-9_./-]+(?::[a-z0-9_./-]+)?)/);
   if (dimension) info.dimension = dimension[1];
   const biome = find(/Biome:\s*(?:minecraft:)?([a-z0-9_:./-]+)/);
   if (biome) info.biome = biome[1];

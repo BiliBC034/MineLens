@@ -1,13 +1,14 @@
 {
   "name": "minelens-desktop",
   "productName": "MineLens",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Guarda y entiende tus capturas de Minecraft",
   "author": "MineLens",
   "main": "dist/main.js",
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "sharp": "^0.35.6"
   },
   "devDependencies": {
@@ -61,7 +62,9 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "runAfterFinish": true
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": true,
+      "include": "build/installer.nsh"
     },
     "mac": {
       "target": [
@@ -99,7 +102,14 @@
       "synopsis": "Guarda y entiende tus capturas de Minecraft",
       "executableName": "minelens",
       "syncDesktopName": true
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "BiliBC034",
+        "repo": "MineLens"
+      }
+    ]
   },
   "desktopName": "minelens.desktop"
 }

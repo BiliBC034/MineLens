@@ -1,36 +1,65 @@
 import type { Shot, ShotEdit } from './shot.ts';
+import type { Lang } from './structures.ts';
+import type { World } from './world.ts';
 
 export interface Settings {
   autostart: boolean;
   openWithGame: boolean;
   notify: boolean;
+  language: Lang;
+}
+
+export interface UpdateState {
+  status: 'none' | 'available' | 'downloading' | 'ready';
+  version?: string;
+  /** Where to get it, when the app cannot install it itself. */
+  url?: string;
+}
+
+/** A single-player world found on this computer, or just the name of a server. */
+export interface SavedWorld {
+  name: string;
+  seed?: string;
+  version?: string;
 }
 
 export interface Status {
   game: boolean;
   busy: '' | 'importing' | 'thinking' | 'uploading';
   pending: number;
+  /** Shots whose picture is not in the cloud yet. */
+  unsynced: number;
   error: string;
   folders: string[];
   ai: 'missing' | 'downloading' | 'ready';
   /** 0..1 while the models download. */
   aiProgress: number;
+  /** Bytes the models take. */
+  aiSize: number;
   account: string | null;
   settings: Settings;
   version: string;
+  platform: 'windows' | 'mac' | 'appimage' | 'deb';
+  update: UpdateState;
 }
 
 /** What the desktop shell offers to the interface as `window.minelens`. */
 export interface Bridge {
   shots(): Promise<Shot[]>;
+  worlds(): Promise<World[]>;
   status(): Promise<Status>;
   onShots(cb: (shots: Shot[]) => void): () => void;
+  onWorlds(cb: (worlds: World[]) => void): () => void;
   onStatus(cb: (status: Status) => void): () => void;
   edit(id: string, edit: ShotEdit): Promise<void>;
+  saveWorld(world: World): Promise<void>;
+  localWorlds(): Promise<SavedWorld[]>;
   setting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void>;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
   installAi(): Promise<void>;
+  installUpdate(): Promise<void>;
   addFolder(): Promise<void>;
   reveal(id: string): Promise<void>;
+  uninstall(): Promise<void>;
 }

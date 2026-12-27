@@ -7,7 +7,10 @@ export interface Entry extends Shot {
   path: string;
   /** Size and mtime of the file, to skip it on the next scan without hashing it again. */
   stamp: string;
-  tagged?: boolean;
+  /** Which edition of the F3 and log readers went over it. */
+  reader?: number;
+  /** Which edition of the questions `tags` answers; older ones are asked again. */
+  analysis?: number;
   captioned?: boolean;
   /** `base` has the picture and coordinates; `full` also has what the AI saw. */
   uploaded?: 'base' | 'full';

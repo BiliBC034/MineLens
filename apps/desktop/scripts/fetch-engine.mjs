@@ -7,9 +7,10 @@ import path from 'node:path';
 
 const BUILD = 'b13368';
 const ASSETS = {
-  'win32-x64': [`llama-${BUILD}-bin-win-cpu-x64.zip`, '6ddc1b22f4d41c191097cb1474e6ccc64d76f006c2b178cb04c61e64cddc103f'],
+  // Vulkan works with any brand of graphics card, and these builds fall back to the processor without one.
+  'win32-x64': [`llama-${BUILD}-bin-win-vulkan-x64.zip`, '77549767d85ad0fa04d8c5823394baad7b24ee032e2f444b065c65d51e125a07'],
   'darwin-arm64': [`llama-${BUILD}-bin-macos-arm64.tar.gz`, '615d610946ca893197d29d6fe4fced29db4a65aafc06c6883617902cdf8b066c'],
-  'linux-x64': [`llama-${BUILD}-bin-ubuntu-x64.tar.gz`, '20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83'],
+  'linux-x64': [`llama-${BUILD}-bin-ubuntu-vulkan-x64.tar.gz`, 'cf3808175fe69d93f2b5283a9585638603cb61a7b4e6bb7e03fc2f8994ebddd5'],
 };
 
 const platform = process.argv[2] ?? `${process.platform}-${process.arch}`;

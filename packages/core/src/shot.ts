@@ -25,21 +25,34 @@ export interface Shot {
   world?: string;
 
   tags?: Record<string, Decision>;
+  /** Structures the model considered but was not sure enough to claim, likeliest first. */
+  maybe?: string[];
   caption?: string;
 
   favorite?: boolean;
   note?: string;
   deleted?: boolean;
-  /** When the user last touched favorite, note or deleted. */
+  /** The world the user chose; '' means none. Wins over `world`. */
+  worldId?: string;
+  /** The structure the user chose; 'none' means there is not one. Wins over the model's answer. */
+  structure?: string;
+  /** When the user last changed something. */
   editedAt?: number;
 }
 
-export type ShotEdit = Partial<Pick<Shot, 'favorite' | 'note' | 'deleted'>>;
+/** What people can change, on any of their devices. Coordinates too, for pictures taken without F3. */
+export const EDITABLE = ['favorite', 'note', 'deleted', 'worldId', 'structure', 'x', 'y', 'z', 'dimension'] as const;
+export type ShotEdit = Partial<Pick<Shot, (typeof EDITABLE)[number]>>;
+
+/** Keeps only what may be edited, so nothing else can be slipped in. */
+export function cleanEdit(edit: ShotEdit): ShotEdit {
+  return Object.fromEntries(EDITABLE.filter((k) => edit[k] !== undefined).map((k) => [k, edit[k]]));
+}
 
 export const hasCoords = (s: Shot): s is Shot & { x: number; y: number; z: number } =>
   s.x !== undefined && s.y !== undefined && s.z !== undefined;
 
-/** `2026-07-17_23.52.29.png` (optionally `_2`) is local time. */
+/** `2026-01-02_03.04.05.png` (optionally `_2`) is local time. */
 export function takenAtFromName(file: string): number | null {
   const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)\.(\d\d)\.(\d\d)/.exec(file);
   if (!m) return null;

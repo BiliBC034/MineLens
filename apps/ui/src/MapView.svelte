@@ -1,16 +1,67 @@
 <script lang="ts">
-  import { type Shot, hasCoords } from '@minelens/core';
-  import { coordsText, dimensionName, dimensionOf } from './lib/format.ts';
+  import {
+    type Place,
+    STRUCTURES,
+    type Shot,
+    type StructureId,
+    type World,
+    chunkbaseUrl,
+    dimensionOf,
+    hasCoords,
+    structureOf,
+    worldIdOf,
+  } from '@minelens/core';
+  import { untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import StructureIcon from './StructureIcon.svelte';
+  import { blocks, coordsText, dimensionName, shortDay } from './lib/format.ts';
+  import { t, tx } from './lib/i18n.svelte.ts';
   import type { Source } from './lib/source.ts';
 
-  let { shots, source, onopen }: { shots: Shot[]; source: Source; onopen: (id: string) => void } = $props();
+  let {
+    shots,
+    places,
+    worlds,
+    source,
+    world = $bindable(),
+    focus = $bindable(),
+    onopen,
+  }: {
+    shots: Shot[];
+    places: Place[];
+    worlds: World[];
+    source: Source;
+    world: string;
+    focus: string | null;
+    onopen: (id: string) => void;
+  } = $props();
+
+  const NEARBY = 4000;
 
   type Placed = Shot & { x: number; y: number; z: number };
   const placed = $derived(shots.filter(hasCoords) as Placed[]);
-  const dimensions = $derived([...new Set(placed.map((s) => dimensionOf(s) ?? 'overworld'))]);
+  const key = (s: Shot) => worldIdOf(s) ?? '-';
+
+  // Coordinates of different worlds mean nothing together, so the map always shows exactly one.
+  const present = $derived([...new Set(placed.map(key))]);
+  const current = $derived(present.includes(world) ? world : (present[0] ?? '-'));
+  const currentWorld = $derived(worlds.find((w) => w.id === current));
+  const names = $derived(new Map(worlds.map((w) => [w.id, w.name])));
+
+  const mine = $derived(placed.filter((s) => key(s) === current));
+  const dimensions = $derived([...new Set(mine.map((s) => dimensionOf(s) ?? 'overworld'))].sort());
   let chosen = $state('');
-  const dimension = $derived(dimensions.includes(chosen) ? chosen : (dimensions[0] ?? 'overworld'));
-  const here = $derived(placed.filter((s) => (dimensionOf(s) ?? 'overworld') === dimension));
+  const dimension = $derived(dimensions.includes(chosen) ? chosen : (dimensions.find((d) => d === 'overworld') ?? dimensions[0]));
+
+  type Spot = Place & { x: number; z: number };
+  const spots = $derived(
+    places.filter((p) => (p.worldId ?? '-') === current && (p.dimension ?? 'overworld') === dimension && p.x !== undefined) as Spot[],
+  );
+  const others = $derived(mine.filter((s) => (dimensionOf(s) ?? 'overworld') === dimension && !structureOf(s)));
+
+  const hidden = new SvelteSet<StructureId | 'shots'>();
+  const kinds = $derived([...new Set(spots.map((p) => p.structure))]);
+  const toggle = (id: StructureId | 'shots') => (hidden.has(id) ? hidden.delete(id) : hidden.add(id));
 
   let width = $state(0);
   let height = $state(0);
@@ -18,39 +69,66 @@
   let zoom = $state(1);
   let cx = $state(0);
   let cz = $state(0);
+  let selectedId = $state<string | null>(null);
+  const selected = $derived(spots.find((p) => p.id === selectedId));
 
-  function fit() {
-    if (!here.length || !width) return;
-    const xs = here.map((s) => s.x);
-    const zs = here.map((s) => s.z);
+  /** Frames everything, or only the neighbourhood of the newest picture: one far trip should not shrink the rest. */
+  function fit(everything = true) {
+    let points = [...spots.map((p) => ({ x: p.x, z: p.z, at: p.shots[0].takenAt })), ...others.map((s) => ({ x: s.x, z: s.z, at: s.takenAt }))];
+    if (!points.length || !width) return;
+    if (!everything) {
+      const newest = points.reduce((a, b) => (b.at > a.at ? b : a));
+      points = points.filter((p) => Math.hypot(p.x - newest.x, p.z - newest.z) < NEARBY);
+    }
+    const xs = points.map((p) => p.x);
+    const zs = points.map((p) => p.z);
     const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     cx = (x0 + x1) / 2;
     cz = (z0 + z1) / 2;
-    zoom = Math.max((x1 - x0) / Math.max(width - 180, 60), (z1 - z0) / Math.max(height - 180, 60), 0.25);
+    zoom = Math.max((x1 - x0) / Math.max(width - 180, 60), (z1 - z0) / Math.max(height - 180, 60), 0.5);
   }
-  let fitted = '';
+
   $effect(() => {
-    const key = `${dimension}|${here.length}|${width > 0}`;
-    if (width && key !== fitted) {
-      fitted = key;
-      fit();
-    }
+    void [current, dimension];
+    if (!width) return;
+    untrack(() => {
+      const place = focus && places.find((p) => p.id === focus);
+      if (place && place.x !== undefined) {
+        chosen = place.dimension ?? 'overworld';
+        selectedId = place.id;
+        cx = place.x;
+        cz = place.z!;
+        zoom = 1;
+        focus = null;
+      } else if (!selected) {
+        fit(false);
+      }
+    });
   });
 
   const sx = (x: number) => (x - cx) / zoom + width / 2;
   const sy = (z: number) => (z - cz) / zoom + height / 2;
+  const inside = (m: { x: number; y: number }) => m.x > -60 && m.x < width + 60 && m.y > -60 && m.y < height + 60;
 
-  /** Shots that would overlap share one marker. */
-  const markers = $derived.by(() => {
+  const icons = $derived(
+    spots
+      .filter((p) => !hidden.has(p.structure))
+      .map((place) => ({ place, x: sx(place.x), y: sy(place.z) }))
+      .filter(inside),
+  );
+
+  /** Ordinary pictures that would overlap share one marker. */
+  const clusters = $derived.by(() => {
+    if (hidden.has('shots')) return [];
     const out: { x: number; y: number; shots: Placed[] }[] = [];
-    for (const s of here) {
+    for (const s of others) {
       const x = sx(s.x);
       const y = sy(s.z);
-      const near = out.find((m) => Math.abs(m.x - x) < 76 && Math.abs(m.y - y) < 60);
+      const near = out.find((m) => Math.abs(m.x - x) < 64 && Math.abs(m.y - y) < 50);
       if (near) near.shots.push(s);
       else out.push({ x, y, shots: [s] });
     }
-    return out.filter((m) => m.x > -60 && m.x < width + 60 && m.y > -60 && m.y < height + 60);
+    return out.filter(inside);
   });
 
   const lines = $derived.by(() => {
@@ -65,6 +143,7 @@
 
   const pointers = new Map<number, { x: number; y: number }>();
   let area = $state<HTMLDivElement>();
+  let cursor = $state<{ x: number; z: number } | null>(null);
 
   function zoomAt(px: number, py: number, factor: number) {
     const next = Math.min(Math.max(zoom * factor, 0.05), 50000);
@@ -79,15 +158,17 @@
   };
 
   function down(e: PointerEvent) {
-    if ((e.target as Element).closest('button')) return;
+    if ((e.target as Element).closest('button, a, .card')) return;
     area!.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, local(e));
+    selectedId = null;
   }
 
   function move(e: PointerEvent) {
+    const now = local(e);
+    if (e.pointerType === 'mouse') cursor = { x: Math.floor((now.x - width / 2) * zoom + cx), z: Math.floor((now.y - height / 2) * zoom + cz) };
     const before = pointers.get(e.pointerId);
     if (!before) return;
-    const now = local(e);
     const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
     if (other) {
       const d0 = Math.hypot(before.x - other.x, before.y - other.y);
@@ -108,46 +189,74 @@
     zoomAt(p.x, p.y, Math.exp(e.deltaY * 0.0015));
   }
 
-  function openMarker(m: { x: number; y: number; shots: Placed[] }) {
+  function openCluster(m: { x: number; y: number; shots: Placed[] }) {
     const [first, ...rest] = m.shots;
     const apart = rest.some((s) => Math.hypot(s.x - first.x, s.z - first.z) > 8);
     if (apart && zoom > 0.1) zoomAt(m.x, m.y, 0.35);
     else onopen(first.id);
   }
+
+  const chunkbase = $derived(currentWorld && chunkbaseUrl(currentWorld, dimension, cx, cz));
 </script>
 
 {#if placed.length === 0}
   <section class="empty">
-    <h2 class="pixel">El mapa está vacío</h2>
-    <p>Aquí aparecen las capturas hechas con F3 abierto, colocadas en sus coordenadas.</p>
+    <h2 class="pixel">{t('mapEmptyTitle')}</h2>
+    <p>{t('mapEmpty')}</p>
   </section>
 {:else}
   <div class="wrap">
     <div class="bar">
+      <select value={current} onchange={(e) => (world = e.currentTarget.value)} aria-label={t('world')}>
+        {#each present as id (id)}<option value={id}>{names.get(id) ?? t('noWorld')}</option>{/each}
+      </select>
       {#each dimensions as d (d)}
-        <button class={['btn', { on: d === dimension }]} aria-pressed={d === dimension} style:--dimension="var(--{d}, var(--edge))" onclick={() => (chosen = d)}>
+        <button
+          class={['btn', { on: d === dimension }]}
+          aria-pressed={d === dimension}
+          style:--dimension="var(--{d}, var(--edge))"
+          onclick={() => (chosen = d)}
+        >
           {dimensionName(d)}
         </button>
       {/each}
-      <span class="zoom">
-        <button class="btn step" onclick={() => zoomAt(width / 2, height / 2, 2)} aria-label="Alejar">−</button>
-        <button class="btn step" onclick={() => zoomAt(width / 2, height / 2, 0.5)} aria-label="Acercar">+</button>
-        <button class="btn" onclick={fit}>Ver todo</button>
+      <span class="end">
+        <button class="btn step" onclick={() => zoomAt(width / 2, height / 2, 2)} aria-label={t('zoomOut')}>−</button>
+        <button class="btn step" onclick={() => zoomAt(width / 2, height / 2, 0.5)} aria-label={t('zoomIn')}>+</button>
+        <button class="btn" onclick={() => fit()}>{t('fitAll')}</button>
       </span>
     </div>
+
+    <div class="legend">
+      {#each kinds as id (id)}
+        <button class={{ off: hidden.has(id) }} aria-pressed={!hidden.has(id)} onclick={() => toggle(id)}>
+          <StructureIcon {id} size={24} />
+          {tx(STRUCTURES[id].name)}
+        </button>
+      {/each}
+      {#if others.length}
+        <button class={{ off: hidden.has('shots') }} aria-pressed={!hidden.has('shots')} onclick={() => toggle('shots')}>
+          <span class="dot"></span>{t('otherShots')}
+        </button>
+      {/if}
+      {#if chunkbase}<a href={chunkbase} target="_blank" rel="noopener">{t('openChunkbase')}</a>{/if}
+    </div>
+
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="area"
       bind:this={area}
       bind:clientWidth={width}
       bind:clientHeight={height}
+      style:--dimension="var(--{dimension}, var(--edge))"
       onpointerdown={down}
       onpointermove={move}
       onpointerup={up}
       onpointercancel={up}
+      onpointerleave={() => (cursor = null)}
       onwheel={wheel}
     >
-      <svg aria-hidden="true" {width} {height}>
+      <svg class="grid" aria-hidden="true" {width} {height}>
         {#each lines.x as x (x)}
           <line x1={sx(x)} x2={sx(x)} y1="0" y2={height} class={{ zero: x === 0 }} />
           <text x={sx(x) + 5} y="16">X {x}</text>
@@ -157,19 +266,56 @@
           <text x="6" y={sy(z) - 6}>Z {z}</text>
         {/each}
       </svg>
-      {#each markers as m (m.shots[0].id)}
+
+      {#each clusters as m (m.shots[0].id)}
         <button
-          class="marker"
+          class="shot"
           style:left="{m.x}px"
           style:top="{m.y}px"
-          style:--dimension="var(--{dimension}, var(--edge))"
-          onclick={() => openMarker(m)}
-          aria-label="{m.shots.length > 1 ? `${m.shots.length} capturas cerca de` : 'Captura en'} {coordsText(m.shots[0])}"
+          onclick={() => openCluster(m)}
+          aria-label={m.shots.length > 1
+            ? t('shotsNear', { n: m.shots.length, c: coordsText(m.shots[0]) })
+            : `${t('shotOf', { d: shortDay(m.shots[0].takenAt) })} ${coordsText(m.shots[0])}`}
         >
           <img src={source.thumb(m.shots[0])} alt="" draggable="false" />
           {#if m.shots.length > 1}<span class="pixel">{m.shots.length}</span>{/if}
         </button>
       {/each}
+
+      {#each icons as { place, x, y } (place.id)}
+        <button
+          class={['pin', { on: place.id === selectedId, sure: place.seed }]}
+          style:left="{x}px"
+          style:top="{y}px"
+          onclick={() => (selectedId = place.id)}
+          aria-label="{tx(STRUCTURES[place.structure].name)} {blocks(place)}"
+        >
+          <StructureIcon id={place.structure} size={34} />
+          <span class="tip pixel">{blocks(place)}</span>
+        </button>
+      {/each}
+
+      {#if selected}
+        <div class="card">
+          <header>
+            <StructureIcon id={selected.structure} size={40} />
+            <div>
+              <h2>{tx(STRUCTURES[selected.structure].name)}</h2>
+              <p class="pixel">{blocks(selected)}</p>
+            </div>
+            <button class="btn" onclick={() => (selectedId = null)}>{t('close')}</button>
+          </header>
+          {#if selected.seed}<p class="small ok">{t('confirmed')}</p>{/if}
+          <div class="strip">
+            {#each selected.shots as s (s.id)}
+              <button onclick={() => onopen(s.id)} aria-label={t('shotOf', { d: shortDay(s.takenAt) })}>
+                <img src={source.thumb(s)} alt="" draggable="false" />
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+      {#if cursor}<p class="cursor pixel" aria-hidden="true">X {cursor.x}  Z {cursor.z}</p>{/if}
     </div>
   </div>
 {/if}
@@ -177,23 +323,57 @@
 <style>
   .wrap {
     display: grid;
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto auto 1fr;
     height: 100%;
   }
   .bar {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    padding: 0 1.25rem 0.75rem;
+    padding: 0.75rem 1.25rem 0.5rem;
+  }
+  .bar select {
+    max-width: 14rem;
   }
   .bar .on {
     border-color: var(--dimension);
     box-shadow: inset 0 -3px var(--dimension);
   }
-  .zoom {
+  .end {
     display: flex;
     gap: 0.5rem;
     margin-left: auto;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 1rem;
+    padding: 0 1.25rem 0.5rem;
+    white-space: nowrap;
+  }
+  .legend button {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 36px;
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+  .legend .off {
+    opacity: 0.4;
+    text-decoration: line-through;
+  }
+  .legend a {
+    margin-left: auto;
+    color: var(--glow);
+  }
+  .dot {
+    width: 20px;
+    height: 13px;
+    background: var(--dim);
+    border: 2px solid var(--edge);
   }
   .area {
     position: relative;
@@ -208,7 +388,7 @@
   .area:active {
     cursor: grabbing;
   }
-  svg {
+  .grid {
     position: absolute;
     inset: 0;
   }
@@ -224,71 +404,146 @@
     fill: var(--dim);
     font: 1.05rem var(--pixel);
   }
-  .marker {
+  .shot {
     position: absolute;
-    width: 72px;
-    margin: -56px 0 0 -36px;
+    width: 56px;
+    margin: -20px 0 0 -28px;
     padding: 2px;
-    background: var(--dimension);
+    background: var(--edge);
     border: 0;
-    border-radius: 0;
+    line-height: 0;
   }
-  .marker::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    bottom: -8px;
-    margin-left: -6px;
-    border: 6px solid transparent;
-    border-bottom: 0;
-    border-top: 8px solid var(--dimension);
-  }
-  .marker:hover,
-  .marker:focus-visible {
+  .shot:hover,
+  .shot:focus-visible {
     z-index: 2;
     background: var(--glow);
   }
-  .marker img {
-    display: block;
+  .shot img {
     width: 100%;
     aspect-ratio: 16 / 10;
     object-fit: cover;
   }
-  .marker span {
+  .shot span {
     position: absolute;
     top: -9px;
     right: -9px;
-    min-width: 26px;
+    min-width: 24px;
     padding: 0 0.35rem;
-    font-size: 1.2rem;
-    line-height: 1.15;
     background: var(--glow);
     color: var(--on-glow);
-    text-align: center;
+    font-size: 1.1rem;
+    line-height: 1.15;
+  }
+  .pin {
+    position: absolute;
+    z-index: 1;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+    padding: 5px;
+    background: none;
+    border: 0;
+    filter: drop-shadow(0 0 1px #000) drop-shadow(0 2px 2px rgb(0 0 0 / 0.6));
+  }
+  .pin:hover,
+  .pin:focus-visible,
+  .pin.on {
+    z-index: 3;
+  }
+  .pin.on {
+    outline: 3px solid var(--glow);
+    outline-offset: -2px;
+  }
+  .tip {
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    display: none;
+    transform: translateX(-50%);
+    padding: 0 0.5rem;
+    background: #0f0e12;
+    color: #f4f1ec;
+    font-size: 1.15rem;
+    white-space: nowrap;
+  }
+  .pin:hover .tip,
+  .pin:focus-visible .tip {
+    display: block;
+  }
+  .card {
+    position: absolute;
+    left: 1rem;
+    bottom: 1rem;
+    z-index: 4;
+    display: grid;
+    gap: 0.6rem;
+    width: min(23rem, calc(100% - 2rem));
+    padding: 0.9rem;
+    background: var(--bg);
+    border: 1px solid var(--edge);
+    cursor: auto;
+  }
+  .card header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .card h2 {
+    font-size: 1.05rem;
+    font-weight: 650;
+  }
+  .card header p {
+    font-size: 1.4rem;
+    line-height: 1;
+  }
+  .card header .btn {
+    margin-left: auto;
+  }
+  .ok {
+    color: var(--overworld);
+  }
+  .strip {
+    display: flex;
+    gap: 0.4rem;
+    overflow-x: auto;
+  }
+  .strip button {
+    flex: 0 0 7.5rem;
+    padding: 0;
+    background: none;
+    border: 1px solid var(--line);
+    line-height: 0;
+  }
+  .strip button:hover {
+    border-color: var(--glow);
+  }
+  .strip img {
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+  }
+  .cursor {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.5rem;
+    color: var(--dim);
+    font-size: 1.2rem;
+    white-space: pre;
+    pointer-events: none;
   }
   /* Touch screens pinch instead. */
-  @media (max-width: 640px) {
-    .bar {
+  @media (max-width: 760px) {
+    .bar,
+    .legend {
       padding-inline: 1rem;
     }
     .step {
       display: none;
     }
-  }
-  .empty {
-    display: grid;
-    gap: 0.75rem;
-    place-content: center;
-    justify-items: center;
-    min-height: 60vh;
-    padding: 1.5rem;
-    text-align: center;
-    color: var(--dim);
-  }
-  .empty h2 {
-    font-size: 2.25rem;
-    line-height: 1;
-    font-weight: 400;
-    color: var(--text);
+    .legend {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
   }
 </style>

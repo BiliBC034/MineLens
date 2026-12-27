@@ -22,7 +22,7 @@ jobs:
           - os: ubuntu-latest
             selftest: xvfb-run apps/desktop/release/linux-unpacked/minelens --no-sandbox --self-test
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -41,14 +41,23 @@ jobs:
       - name: Self-test of the packaged app
         run: ${{ matrix.selftest }}
         timeout-minutes: 3
+      - name: An older version updates itself to this one
+        if: runner.os != 'macOS'
+        run: ${{ runner.os == 'Linux' && 'xvfb-run' || '' }} node apps/desktop/scripts/test-update.mjs
+        timeout-minutes: 12
+      - name: Install, use and uninstall it, and look for leftovers
+        run: ${{ runner.os == 'Linux' && 'xvfb-run' || '' }} node apps/desktop/scripts/test-uninstall.mjs
+        timeout-minutes: 6
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ runner.os }}
           path: |
             apps/desktop/release/*.exe
+            apps/desktop/release/*.exe.blockmap
             apps/desktop/release/*.dmg
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
+            apps/desktop/release/latest*.yml
           if-no-files-found: error
 
   android:
@@ -77,7 +86,8 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
-          case "$GITHUB_REF" in refs/tags/v*) export VERSION_NAME="${GITHUB_REF_NAME#v}" ;; esac
+          export VERSION_NAME="$(node -p "require('../package.json').version")"
+          case "$GITHUB_REF" in refs/tags/v*) VERSION_NAME="${GITHUB_REF_NAME#v}" ;; esac
           ./gradlew assembleRelease --console=plain
           rm "$ANDROID_KEYSTORE"
           mv app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/MineLens-android.apk"
@@ -101,3 +111,30 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "MineLens ${GITHUB_REF_NAME#v}" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+
+  testers:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: projects/443627639695/locations/global/workloadIdentityPools/github/providers/github
+          service_account: github-deploy@minelens-f3d7d.iam.gserviceaccount.com
+          create_credentials_file: true
+      - run: npm install --global firebase-tools@15.18.0
+      - name: Send the app to the testers group of Firebase App Distribution
+        run: >
+          firebase appdistribution:distribute MineLens-android.apk --project minelens-f3d7d
+          --app 1:443627639695:android:2d70a42f1351b4068531fa --groups testers
+          --release-notes "MineLens ${GITHUB_REF_NAME#v}"

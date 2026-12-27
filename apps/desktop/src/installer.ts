@@ -41,6 +41,9 @@ export class Installer {
 
   private async download() {
     fs.mkdirSync(this.modelDir, { recursive: true });
+    // Models that an older version used and nobody needs any more.
+    const wanted = new Set(MODEL_FILES.flatMap((f) => [f.name, `${f.name}.part`]));
+    for (const name of fs.readdirSync(this.modelDir)) if (!wanted.has(name)) fs.rmSync(path.join(this.modelDir, name));
     const total = MODEL_FILES.reduce((n, f) => n + f.size, 0);
     let done = 0;
     let shown = 0;

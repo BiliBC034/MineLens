@@ -1,5 +1,12 @@
+export * from './bridge.ts';
 export * from './catalog.ts';
 export * from './f3.ts';
+export { GLYPHS } from './font.ts';
+export * from './i18n.ts';
 export * from './ocr.ts';
+export * from './places.ts';
+export * from './seed.ts';
 export * from './shot.ts';
-export * from './bridge.ts';
+export * from './structure-sets.ts';
+export * from './structures.ts';
+export * from './world.ts';

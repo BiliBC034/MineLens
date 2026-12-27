@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { type F3Info, readF3 } from '@minelens/core';
-import sharp from 'sharp';
+import sharp, { type Sharp } from 'sharp';
+import type { Views } from './vision.ts';
 
 /** Firestore documents stop at 1 MiB. */
 const MAX_IMAGE_BYTES = 900_000;
@@ -45,5 +46,12 @@ export async function cloudCopy(png: Buffer): Promise<Buffer> {
   return sharp(png).resize(960, 960, { fit: 'inside' }).webp({ quality: 45 }).toBuffer();
 }
 
-export const modelCopy = (png: Buffer, size: number) =>
-  sharp(png).resize(size, size, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+const MODEL_SIZE = 768;
+const forModel = (image: Sharp) =>
+  image.resize(MODEL_SIZE, MODEL_SIZE, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+
+export async function modelViews(png: Buffer): Promise<Views> {
+  const { width, height } = await sharp(png).metadata();
+  const part = { left: Math.round(width * 0.2), top: Math.round(height * 0.2), width: Math.round(width * 0.6), height: Math.round(height * 0.6) };
+  return { whole: await forModel(sharp(png)), centre: await forModel(sharp(png).extract(part)) };
+}

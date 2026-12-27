@@ -34,8 +34,11 @@ for (const [char, hex] of Object.entries(GLYPHS)) {
   node.char = char;
 }
 
-/** Text colours worth trying: the F3 overlay's grey, then plain white (HUD mods, chat). */
-const COLOURS = [0xe0, 0xff];
+/**
+ * Text colours worth trying, together: the classic F3 grey, plain white (HUD mods, chat), and the panels that 26.4
+ * brought, with grey labels, white values and dimmer punctuation on the same line.
+ */
+const COLOURS = [[0xe0], [0xff], [0xe0, 0xff, 0xd0]];
 const TOLERANCE = 2;
 const SPACE_COLUMNS = 4;
 
@@ -45,9 +48,9 @@ const SPACE_COLUMNS = 4;
  */
 export function readPixelText(img: Pixels, accept: (line: string) => boolean, maxScale = 8): TextLine[] {
   let best: TextLine[] = [];
-  for (const colour of COLOURS) {
+  for (const colours of COLOURS) {
     for (let scale = 1; scale <= maxScale; scale++) {
-      const lines = readAtScale(img, colour, scale);
+      const lines = readAtScale(img, colours, scale);
       if (!lines.some((l) => accept(l.text))) continue;
       const size = (ls: TextLine[]) => ls.reduce((n, l) => n + l.text.length, 0);
       if (size(lines) > size(best)) best = lines;
@@ -57,22 +60,22 @@ export function readPixelText(img: Pixels, accept: (line: string) => boolean, ma
   return best;
 }
 
-function readAtScale(img: Pixels, colour: number, scale: number): TextLine[] {
+function readAtScale(img: Pixels, colours: number[], scale: number): TextLine[] {
   const w = Math.floor(img.width / scale);
   const h = Math.floor(img.height / scale);
   if (w < 40 || h < 8) return [];
 
+  // Text is always a neutral grey: one table lookup per pixel says whether it is one of ours.
+  const wanted = new Uint8Array(256);
+  for (const c of colours) wanted.fill(1, c - TOLERANCE, Math.min(255, c + TOLERANCE) + 1);
   const grid = new Uint8Array(w * h);
   const mid = scale >> 1;
   for (let y = 0; y < h; y++) {
     const row = (y * scale + mid) * img.width;
     for (let x = 0; x < w; x++) {
       const i = (row + x * scale + mid) * img.channels;
-      if (
-        Math.abs(img.data[i] - colour) <= TOLERANCE &&
-        Math.abs(img.data[i + 1] - colour) <= TOLERANCE &&
-        Math.abs(img.data[i + 2] - colour) <= TOLERANCE
-      ) {
+      const r = img.data[i];
+      if (wanted[r] && Math.abs(img.data[i + 1] - r) <= TOLERANCE && Math.abs(img.data[i + 2] - r) <= TOLERANCE) {
         grid[y * w + x] = 1;
       }
     }
