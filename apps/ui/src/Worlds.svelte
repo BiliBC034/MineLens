@@ -1,9 +1,24 @@
 <script lang="ts">
-  import { type Place, type SavedWorld, type Shot, VERSIONS, type World, chunkbaseUrl, worldIdOf } from '@minelens/core';
+  import { type Place, type SavedWorld, type SharedWorlds, type Shot, VERSIONS, type World, chunkbaseUrl, worldIdOf } from '@minelens/core';
+  import ShareWorld from './ShareWorld.svelte';
   import { t } from './lib/i18n.svelte.ts';
   import { type Source, bridge } from './lib/source.ts';
 
-  let { worlds, shots, places, source }: { worlds: World[]; shots: Shot[]; places: Place[]; source: Source } = $props();
+  let {
+    worlds,
+    shots,
+    places,
+    shared,
+    source,
+    onjoin,
+  }: { worlds: World[]; shots: Shot[]; places: Place[]; shared: SharedWorlds; source: Source; onjoin: () => void } = $props();
+
+  let sharingId = $state('');
+  const sharing = $derived(worlds.find((w) => w.id === sharingId));
+  function others(w: World) {
+    const album = shared.albums.find((a) => a.id === w.album);
+    return album ? Object.keys(album.members).length - 1 : 0;
+  }
 
   let editing = $state<World | null>(null);
   let deleting = $state(false);
@@ -54,7 +69,10 @@
 <div class="page">
   <div class="intro">
     <p>{t('worldsIntro')}</p>
-    <button class="btn main" onclick={() => open()}>{t('addWorld')}</button>
+    <div class="row">
+      <button class="btn main" onclick={() => open()}>{t('addWorld')}</button>
+      {#if shared.me}<button class="btn" onclick={onjoin}>{t('joinWorld')}</button>{/if}
+    </div>
   </div>
 
   <ul>
@@ -64,9 +82,11 @@
         <div>
           <h2>{w.name}</h2>
           <p class="dim small">{summary(w)}</p>
+          {#if w.album}<p class="small shared">{others(w) ? t('albumWith', { n: others(w) }) : t('albumAlone')}</p>{/if}
         </div>
         <p class={['pixel', 'seed', { dim: !w.seed }]}>{w.seed ?? t('noSeed')}</p>
         <div class="row">
+          {#if shared.me}<button class="btn" onclick={() => (sharingId = w.id)}>{t('share')}</button>{/if}
           <button class="btn" onclick={() => open(w)}>{t('edit')}</button>
           {#if w.seed}<button class="btn" onclick={() => copySeed(w)}>{copied === w.id ? t('seedCopied') : t('copySeed')}</button>{/if}
           {#if chunkbase}<a class="btn" href={chunkbase} target="_blank" rel="noopener">Chunkbase</a>{/if}
@@ -75,6 +95,10 @@
     {/each}
   </ul>
 </div>
+
+{#if sharing}
+  <ShareWorld world={sharing} {shared} {source} onclose={() => (sharingId = '')} />
+{/if}
 
 {#if editing}
   {const world = $derived(editing)}
@@ -114,7 +138,9 @@
       <div class="row">
         <button class="btn main">{t('save')}</button>
         <button class="btn" type="button" onclick={() => (editing = null)}>{t('cancel')}</button>
-        {#if worlds.some((w) => w.id === world.id)}
+        {#if world.album}
+          <span class="dim small last">{t('albumFirst')}</span>
+        {:else if worlds.some((w) => w.id === world.id)}
           <button
             class={['btn', 'last', { bad: deleting }]}
             type="button"
@@ -143,9 +169,12 @@
   .intro p {
     max-width: 38rem;
   }
-  .intro .btn {
+  .intro .row {
     flex: none;
     margin-left: auto;
+  }
+  .shared {
+    color: var(--overworld);
   }
   ul {
     margin: 0;
@@ -219,7 +248,7 @@
       justify-items: start;
       gap: 0.9rem;
     }
-    .intro .btn {
+    .intro .row {
       margin: 0;
     }
     li {

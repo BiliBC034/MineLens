@@ -181,7 +181,7 @@ export const STRUCTURES = {
 
 export type StructureId = keyof typeof STRUCTURES;
 
-export const isStructure = (id: string | undefined): id is StructureId => id !== undefined && id in STRUCTURES;
+export const isStructure = (id: string | undefined): id is StructureId => id !== undefined && Object.hasOwn(STRUCTURES, id);
 
 const number = (version: string) => version.split('.').reduce((n, part, i) => n + (parseInt(part, 10) || 0) / 1000 ** i, 0);
 

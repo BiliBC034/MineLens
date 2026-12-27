@@ -32,6 +32,8 @@ export interface PipelineOptions {
   thumbDir: string;
   gameDirs: () => string[];
   cloud: () => Cloud | null;
+  /** The worlds shared with other people. */
+  albums?: { sync(cloud: Cloud): Promise<void> };
   onSignedOut: () => void;
   onChange: () => void;
   onNewShot: (entry: Entry) => void;
@@ -323,6 +325,7 @@ export class Pipeline {
       library.patch(e.id, { uploaded: target });
       if (e.editPending) this.again = true;
     }
+    await this.o.albums?.sync(cloud);
   }
 
   thumb(id: string) {

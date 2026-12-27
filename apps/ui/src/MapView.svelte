@@ -102,6 +102,7 @@
     void [current, dimension];
     if (!width) return;
     untrack(() => {
+      asked = null;
       const place = focus && places.find((p) => p.id === focus);
       if (place && place.x !== undefined) {
         chosen = place.dimension ?? 'overworld';
@@ -154,6 +155,11 @@
   const pointers = new Map<number, { x: number; y: number }>();
   let area = $state<HTMLDivElement>();
   let cursor = $state<{ x: number; z: number } | null>(null);
+  /** Where the last press started. Once it has moved this far, or another finger has joined in, it is not a click. */
+  const STILL = 6;
+  let press: { x: number; y: number } | null = null;
+  /** The block that was clicked, to say what biome it is. */
+  let asked = $state<{ x: number; z: number } | null>(null);
 
   // Biomes: what the seed grows, painted under everything else.
   const seed = $derived(parseSeed(currentWorld?.seed ?? ''));
@@ -226,19 +232,22 @@
     point(e);
     area!.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, local(e));
+    press = pointers.size === 1 && e.button === 0 ? local(e) : null;
     selectedId = null;
   }
 
-  function point(e: PointerEvent) {
+  function blockAt(e: PointerEvent) {
     const p = local(e);
-    cursor = { x: Math.floor((p.x - width / 2) * zoom + cx), z: Math.floor((p.y - height / 2) * zoom + cz) };
+    return { x: Math.floor((p.x - width / 2) * zoom + cx), z: Math.floor((p.y - height / 2) * zoom + cz) };
   }
+  const point = (e: PointerEvent) => (cursor = blockAt(e));
 
   function move(e: PointerEvent) {
     const now = local(e);
     if (e.pointerType === 'mouse') point(e);
     const before = pointers.get(e.pointerId);
     if (!before) return;
+    if (press && Math.hypot(now.x - press.x, now.y - press.y) > STILL) press = null;
     const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
     if (other) {
       const d0 = Math.hypot(before.x - other.x, before.y - other.y);
@@ -251,7 +260,16 @@
     pointers.set(e.pointerId, now);
   }
 
-  const up = (e: PointerEvent) => pointers.delete(e.pointerId);
+  function up(e: PointerEvent) {
+    pointers.delete(e.pointerId);
+    if (press && e.type === 'pointerup') {
+      const block = blockAt(e);
+      // Again on the same place puts it away.
+      const again = asked && Math.hypot(sx(asked.x) - press.x, sy(asked.z) - press.y) < STILL * 2;
+      asked = again ? null : block;
+    }
+    press = null;
+  }
 
   function wheel(e: WheelEvent) {
     e.preventDefault();
@@ -378,6 +396,18 @@
           <span class="tip pixel">{blocks(place)}</span>
         </button>
       {/each}
+
+      {#if asked}
+        {const biome = $derived(biomeAt(asked.x, asked.z))}
+        <div class={['asked', { under: sy(asked.z) < 80 }]} style:left="{sx(asked.x)}px" style:top="{sy(asked.z)}px" role="status">
+          {#if biome}
+            <p><i style:background="#{biomeColour(biome).toString(16).padStart(6, '0')}"></i>{biomeName(biome, getLang())}</p>
+          {:else if explored}
+            <p>{t('biomeHidden')}</p>
+          {/if}
+          <p class="pixel">X {asked.x}&ensp;Z {asked.z}</p>
+        </div>
+      {/if}
 
       {#if selected}
         <div class="card">
@@ -664,6 +694,49 @@
     paint-order: stroke;
     stroke: rgb(0 0 0 / 0.75);
     stroke-width: 3px;
+  }
+  /* Points at the block that was clicked, and moves with the map. */
+  .asked {
+    position: absolute;
+    translate: -50% calc(-100% - 10px);
+    padding: 0.35rem 0.7rem;
+    background: var(--panel);
+    border: 1px solid var(--edge);
+    box-shadow: 0 3px 10px rgb(0 0 0 / 0.4);
+    white-space: nowrap;
+    text-align: center;
+    pointer-events: none;
+  }
+  .asked::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: -6px;
+    width: 10px;
+    height: 10px;
+    margin-left: -5px;
+    background: inherit;
+    border: solid var(--edge);
+    border-width: 0 1px 1px 0;
+    rotate: 45deg;
+  }
+  .asked.under {
+    translate: -50% 10px;
+  }
+  .asked.under::after {
+    top: -6px;
+    border-width: 1px 0 0 1px;
+  }
+  .asked p:first-child:not(.pixel) {
+    font-weight: 650;
+  }
+  .asked i {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    margin-right: 0.4rem;
+    border: 1px solid var(--edge);
+    vertical-align: -1px;
   }
   .biomes {
     display: flex;

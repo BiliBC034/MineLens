@@ -4,7 +4,7 @@
   import SightIcon from './SightIcon.svelte';
   import { t } from './lib/i18n.svelte.ts';
 
-  let { full = false }: { full?: boolean } = $props();
+  let { full = false, invited = false }: { full?: boolean; invited?: boolean } = $props();
 
   let busy = $state(false);
   let error = $state('');
@@ -33,8 +33,8 @@
   </div>
   <div class="body">
     {#if full}<p class="pixel logo">MineLens</p>{/if}
-    <h2>{t('signInTitle')}</h2>
-    <p>{t('signInText')}</p>
+    <h2>{t(invited ? 'joinTitle' : 'signInTitle')}</h2>
+    <p>{t(invited ? 'joinSignIn' : 'signInText')}</p>
     <button class="google" onclick={enter} disabled={busy}>
       <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
         <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />

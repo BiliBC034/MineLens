@@ -84,8 +84,8 @@ export const DECISIONS = {
 export type DecisionKey = keyof typeof DECISIONS;
 
 export function decisionLabel(key: string, value: string, lang: Lang): string {
-  const spec = (DECISIONS as Record<string, DecisionSpec>)[key];
-  return spec?.options[value]?.label[lang] ?? value;
+  const spec = Object.hasOwn(DECISIONS, key) ? (DECISIONS as Record<string, DecisionSpec>)[key] : undefined;
+  return spec && Object.hasOwn(spec.options, value) ? spec.options[value].label[lang] : value;
 }
 
 /** The open models the desktop app runs, by the names their authors gave them. */

@@ -50,7 +50,7 @@ export function searchText(s: Shot, worlds: Map<string, World>): string {
     .map(([k, d]) => decisionLabel(k, d.value, getLang()));
   return plain(
     [
-      s.caption, s.note, world?.name ?? s.world, ...[...biomes].map((b) => b && `${biomeName(b, 'es')} ${biomeName(b, 'en')}`),
+      s.caption, s.note, s.by?.name, world?.name ?? s.world, ...[...biomes].map((b) => b && `${biomeName(b, 'es')} ${biomeName(b, 'en')}`),
       dimension && dimensionName(dimension), coordsText(s),
       dayText(s.takenAt), s.file, s.gameVersion, ...seen, ...tags,
     ]

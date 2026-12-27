@@ -33,6 +33,7 @@
             width="480"
             height="300"
           />
+          {#if s.by}<span class="by">{s.by.name || t('someone')}</span>{/if}
           {#if s.favorite}<span class="star" aria-label={t('favorite')}>★</span>{/if}
           {#if seen.length}
             <span class="seen">{#each seen.slice(0, 4) as id (id)}<SightIcon {id} size={26} />{/each}</span>
@@ -114,6 +115,19 @@
     padding: 3px;
     background: rgb(15 14 18 / 0.82);
     line-height: 0;
+  }
+  .by {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    max-width: 55%;
+    padding: 0.05rem 0.5rem;
+    overflow: hidden;
+    background: rgb(15 14 18 / 0.82);
+    color: #f4f1ec;
+    font-size: 0.85rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .star {
     position: absolute;

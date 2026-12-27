@@ -1,3 +1,4 @@
+import type { Album, Sharing } from './share.ts';
 import type { Shot, ShotEdit } from './shot.ts';
 import type { Lang } from './structures.ts';
 import type { World } from './world.ts';
@@ -52,14 +53,22 @@ export interface Status {
   update: UpdateState;
 }
 
+/** The albums I am in, and which of their members is me. */
+export interface SharedWorlds {
+  me: string;
+  albums: Album[];
+}
+
 /** What the desktop shell offers to the interface as `window.minelens`. */
-export interface Bridge {
+export interface Bridge extends Sharing {
   shots(): Promise<Shot[]>;
   worlds(): Promise<World[]>;
   status(): Promise<Status>;
   onShots(cb: (shots: Shot[]) => void): () => void;
   onWorlds(cb: (worlds: World[]) => void): () => void;
   onStatus(cb: (status: Status) => void): () => void;
+  albums(): Promise<SharedWorlds>;
+  onAlbums(cb: (albums: SharedWorlds) => void): () => void;
   edit(id: string, edit: ShotEdit): Promise<void>;
   saveWorld(world: World): Promise<void>;
   localWorlds(): Promise<SavedWorld[]>;

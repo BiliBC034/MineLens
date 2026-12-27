@@ -20,6 +20,13 @@ Guarda cada captura de Minecraft Java con sus coordenadas, reconoce las estructu
 
 La IA se ejecuta en tu ordenador con [llama.cpp](https://github.com/ggml-org/llama.cpp): en el procesador mientras juegas y en la tarjeta gráfica cuando no. La primera vez descarga 2,7 GB, y 0,9 GB más si quieres descripciones.
 
+### Compartir
+
+- **Un mundo entero:** se crea un álbum y se invita con un enlace. Cada persona une uno de sus mundos, y las capturas de todos aparecen juntas en la galería y en el mapa. Quien lo creó puede sacar a alguien, cambiar el enlace o cerrarlo. Las imágenes grandes no se duplican: siguen en la cuenta de quien las hizo, que solo deja verlas a los miembros.
+- **Una captura:** un enlace público que se abre sin cuenta y se puede retirar.
+
+La lógica está en `packages/core/src/share.ts`, la misma para el escritorio (REST) y la web (SDK), y los permisos en `firestore.rules`.
+
 ### La seed
 
 `packages/core/src/seed.ts` repite el cálculo con el que el juego decide en qué chunk puede empezar cada estructura, con los datos de la 26.4.1. Está comprobado contra cientos de estructuras de mundos reales de 1.20.1, 1.21.7, 26.1.2 y 26.4.1. También mira que el bioma la permita. Confirma lo que ya se ha visto, no predice qué hay. Las fortalezas (stronghold) siguen otra regla y no se comprueban.
@@ -34,7 +41,7 @@ La IA se ejecuta en tu ordenador con [llama.cpp](https://github.com/ggml-org/lla
 | `apps/desktop` | App de escritorio (Electron): detecta el juego, ejecuta la IA, sincroniza y se actualiza |
 | `apps/ui` | Interfaz (Svelte), la misma en web, móvil y escritorio, y la página de inicio |
 | `apps/mobile` | App de Android (Capacitor) |
-| `firestore.rules` | Quién puede leer y escribir: cada cuenta, solo lo suyo |
+| `firestore.rules` | Quién puede leer y escribir: cada cuenta, lo suyo y lo que compartan con ella |
 
 ```bash
 npm install
@@ -56,7 +63,7 @@ npm run dist         # instalador para este sistema
 - Una etiqueta genera los instaladores, prueba en Windows, Mac y Linux que se instalan, funcionan y se desinstalan sin dejar restos, crea la release y manda el APK a los testers de Firebase App Distribution:
 
 ```bash
-git tag v0.4.0 && git push origin v0.4.0
+git tag v0.5.0 && git push origin v0.5.0
 ```
 
 En Windows y con AppImage, las apps instaladas se actualizan solas desde la release, salvo que se desactive en los ajustes. En Mac, `.deb` y Android avisan de que hay una versión nueva.

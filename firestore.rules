@@ -2,7 +2,8 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Everyone has a private corner. Nobody else, signed in or not, can read or write it.
+    // Everyone has a private corner. Nobody else can write in it, nor read it, except for the pictures its owner has
+    // put in a shared album.
     match /users/{uid} {
       function owner() {
         return request.auth != null && request.auth.uid == uid;
@@ -10,7 +11,7 @@ service cloud.firestore {
 
       match /shots/{id} {
         allow read, delete: if owner();
-        allow create, update: if owner() && validShot(id);
+        allow create, update: if owner() && validShot(id, ['worldId', 'favorite', 'deleted', 'private', 'link', 'thumb', 'editedAt', 'maybe', 'maybeFinds', 'world']);
       }
 
       match /worlds/{id} {
@@ -19,17 +20,121 @@ service cloud.firestore {
       }
 
       match /images/{id} {
-        allow read, delete: if owner();
+        allow get: if owner() || (request.auth != null && resource.data.get('album', '') != '' && member(resource.data.album));
+        allow list, delete: if owner();
         allow create, update: if owner()
-          && request.resource.data.keys().hasOnly(['data'])
+          && request.resource.data.keys().hasOnly(['data', 'album'])
           && request.resource.data.data is bytes
-          && request.resource.data.data.size() <= 900000;
+          && request.resource.data.data.size() <= 900000
+          && text('album', 64);
       }
+    }
+
+    // A world that several people add their pictures to. Only its members can see it.
+    match /albums/{aid} {
+      function owned() {
+        return request.auth != null && resource.data.owner == request.auth.uid;
+      }
+      function changed() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+      function membersChanged() {
+        return request.resource.data.members.diff(resource.data.members).affectedKeys();
+      }
+
+      allow get: if request.auth != null && request.auth.uid in resource.data.members;
+      allow delete: if owned();
+      allow create: if request.auth != null && validAlbum(aid)
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.members.keys().hasOnly([request.auth.uid]);
+      allow update: if request.auth != null && validAlbum(aid)
+        && request.resource.data.owner == resource.data.owner
+        && resource.data.owner in request.resource.data.members
+        && (
+          // Its owner changes anything, but cannot bring people in without their asking.
+          (owned() && resource.data.members.keys().hasAll(request.resource.data.members.keys()))
+          // A member goes, or takes another name.
+          || (request.auth.uid in resource.data.members
+            && changed().hasOnly(['members', 'editedAt'])
+            && membersChanged().hasOnly([request.auth.uid]))
+          // Somebody comes in, and proves to have a valid invitation.
+          || (changed().hasOnly(['members', 'proof', 'editedAt'])
+            && membersChanged().hasOnly([request.auth.uid])
+            && request.auth.uid in request.resource.data.members
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.proof)).data.album == aid)
+        );
+
+      match /shots/{id} {
+        function mine() {
+          return request.auth != null && id.split('_')[0] == request.auth.uid;
+        }
+        function gone() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['id', 'by', 'deleted', 'at']) && d.deleted == true && d.id == id && d.by == id.split('_')[0];
+        }
+
+        allow read: if member(aid);
+        allow create, update: if member(aid) && request.resource.data.at == request.time
+          && ((mine() && (gone() || (validShot(id, ['by', 'at', 'thumb']) && request.resource.data.by == request.auth.uid)))
+            || (gone() && album(aid).owner == request.auth.uid));
+        allow delete: if member(aid) && album(aid).owner == request.auth.uid;
+      }
+    }
+
+    // Whoever knows the code of an invitation can see what it is for. They cannot be listed.
+    match /invites/{code} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null && code.size() >= 20
+        && request.resource.data.keys().hasOnly(['album', 'name', 'from', 'editedAt'])
+        && text('name', 255) && text('from', 40)
+        && getAfter(/databases/$(database)/documents/albums/$(request.resource.data.album)).data.owner == request.auth.uid;
+      allow delete: if request.auth != null && album(resource.data.album).owner == request.auth.uid;
+    }
+
+    // One picture that its owner has made public. Anyone who has the link can see it, without an account.
+    match /links/{code} {
+      allow get: if true;
+      allow list, delete: if request.auth != null && resource.data.by == request.auth.uid;
+      allow create: if request.auth != null && code.size() >= 20 && validLink();
+    }
+
+    function album(aid) {
+      return get(/databases/$(database)/documents/albums/$(aid)).data;
+    }
+
+    function member(aid) {
+      return request.auth != null && request.auth.uid in album(aid).members;
+    }
+
+    function text(field, size) {
+      return request.resource.data.get(field, '') is string && request.resource.data.get(field, '').size() <= size;
+    }
+
+    function validAlbum(aid) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['id', 'name', 'seed', 'version', 'owner', 'members', 'code', 'proof', 'editedAt'])
+        && d.id == aid
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 255
+        && text('seed', 100) && text('version', 40) && text('code', 64) && text('proof', 64)
+        && d.members is map && d.members.size() <= 50
+        && (!(request.auth.uid in d.members) || (d.members[request.auth.uid] is string && d.members[request.auth.uid].size() <= 40))
+        && d.editedAt is int;
+    }
+
+    function validLink() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['by', 'data', 'width', 'height', 'takenAt', 'caption', 'structure', 'finds', 'biome', 'dimension', 'x', 'y', 'z'])
+        && d.by == request.auth.uid
+        && d.data is bytes && d.data.size() <= 900000
+        && d.takenAt is int
+        && text('caption', 1000) && text('structure', 64) && text('biome', 128) && text('dimension', 128)
+        && d.get('finds', []) is list && d.get('finds', []).size() <= 100
+        && d.get('x', 0) is number && d.get('y', 0) is number && d.get('z', 0) is number;
     }
 
     function validWorld(id) {
       let d = request.resource.data;
-      return d.keys().hasOnly(['id', 'name', 'seed', 'version', 'deleted', 'editedAt'])
+      return d.keys().hasOnly(['id', 'name', 'seed', 'version', 'deleted', 'album', 'editedAt'])
         && d.id == id
         && d.name is string && d.name.size() > 0 && d.name.size() <= 255
         && d.get('seed', '') is string && d.get('seed', '').size() <= 100
@@ -38,30 +143,24 @@ service cloud.firestore {
         && d.editedAt is int;
     }
 
-    function validShot(id) {
+    /** What every copy of a shot may have, and `more` fields that depend on where the copy is. */
+    function validShot(id, more) {
       let d = request.resource.data;
       return d.keys().hasOnly([
           'id', 'file', 'takenAt', 'width', 'height', 'x', 'y', 'z', 'facing', 'yaw', 'pitch', 'dimension', 'biome', 'gameVersion',
-          'world', 'tags', 'maybe', 'caption', 'thumb', 'favorite', 'note', 'deleted', 'worldId',
-          'structure', 'target', 'finds', 'maybeFinds', 'found', 'editedAt'
-        ])
+          'tags', 'caption', 'note', 'structure', 'target', 'finds', 'found'
+        ].concat(more))
         && d.id == id
         && d.takenAt is int
         && d.file is string && d.file.size() <= 255
-        && d.get('caption', '') is string && d.get('caption', '').size() <= 1000
-        && d.get('note', '') is string && d.get('note', '').size() <= 2000
-        && d.get('world', '') is string && d.get('world', '').size() <= 255
+        && text('caption', 1000) && text('note', 2000) && text('world', 255) && text('worldId', 64) && text('structure', 64)
+        && text('target', 64) && text('biome', 128) && text('link', 64)
         && d.get('maybe', []) is list && d.get('maybe', []).size() <= 5
         && d.get('finds', []) is list && d.get('finds', []).size() <= 20
         && d.get('maybeFinds', []) is list && d.get('maybeFinds', []).size() <= 20
         && d.get('found', []) is list && d.get('found', []).size() <= 100
-        && d.get('target', '') is string && d.get('target', '').size() <= 64
-        && d.get('biome', '') is string && d.get('biome', '').size() <= 128
         && d.get('tags', {}) is map && d.get('tags', {}).size() <= 20
-        && d.get('favorite', false) is bool
-        && d.get('deleted', false) is bool
-        && d.get('worldId', '') is string && d.get('worldId', '').size() <= 64
-        && d.get('structure', '') is string && d.get('structure', '').size() <= 64
+        && d.get('favorite', false) is bool && d.get('deleted', false) is bool && d.get('private', false) is bool
         && d.get('x', 0) is number && d.get('y', 0) is number && d.get('z', 0) is number
         && d.get('yaw', 0) is number && d.get('pitch', 0) is number
         && d.get('editedAt', 0) is int

@@ -77,7 +77,7 @@ const BIOMES: Record<string, [colour: string, es: string, en: string]> = {
 
 export const BIOME_IDS = Object.keys(BIOMES);
 
-export const biomeName = (id: string, lang: Lang) => BIOMES[id]?.[lang === 'es' ? 1 : 2] ?? id.replace(/_/g, ' ');
+export const biomeName = (id: string, lang: Lang) => (Object.hasOwn(BIOMES, id) ? BIOMES[id][lang === 'es' ? 1 : 2] : id.replace(/_/g, ' '));
 
 /** As 0xRRGGBB. */
-export const biomeColour = (id: string) => parseInt(BIOMES[id]?.[0] ?? '808080', 16);
+export const biomeColour = (id: string) => parseInt(Object.hasOwn(BIOMES, id) ? BIOMES[id][0] : '808080', 16);

@@ -1,5 +1,6 @@
 import type { Bridge } from '@minelens/core';
 import { contextBridge, ipcRenderer } from 'electron';
+import { SHARING } from './sharing.ts';
 
 const call =
   (name: string) =>
@@ -13,8 +14,10 @@ const on = (name: string) => (cb: (value: unknown) => void) => {
 };
 
 const bridge = {
+  ...Object.fromEntries(SHARING.map((name) => [name, call(name)])),
   shots: call('shots'),
   worlds: call('worlds'),
+  albums: call('albums'),
   status: call('status'),
   edit: call('edit'),
   saveWorld: call('saveWorld'),
@@ -31,6 +34,7 @@ const bridge = {
   reveal: call('reveal'),
   onShots: on('shots-changed'),
   onWorlds: on('worlds-changed'),
+  onAlbums: on('albums-changed'),
   onStatus: on('status-changed'),
 } as unknown as Bridge;
 

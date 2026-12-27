@@ -10,6 +10,8 @@ export interface World {
   /** Minecraft version the world was generated with. */
   version?: string;
   deleted?: boolean;
+  /** The shared album that this world is part of. */
+  album?: string;
   editedAt: number;
 }
 
@@ -24,19 +26,22 @@ export function biomesOf(world: World | undefined, dimension: string | undefined
   return map ? (x, z) => map.names[map.at(x, z)] : undefined;
 }
 
-/** The same detected name gives the same world on every device, without asking anyone. */
-export function worldIdFor(name: string): string {
+/** Short and always the same for the same text. */
+export function hash(text: string): string {
   let a = 0xdeadbeef;
   let b = 0x41c6ce57;
-  for (let i = 0; i < name.length; i++) {
-    const c = name.charCodeAt(i);
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
     a = Math.imul(a ^ c, 2654435761);
     b = Math.imul(b ^ c, 1597334677);
   }
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
   b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-  return `w${(b >>> 0).toString(36)}${(a >>> 0).toString(36)}`;
+  return `${(b >>> 0).toString(36)}${(a >>> 0).toString(36)}`;
 }
+
+/** The same detected name gives the same world on every device, without asking anyone. */
+export const worldIdFor = (name: string) => `w${hash(name)}`;
 
 export const worldIdOf = (s: Shot): string | undefined =>
   s.worldId !== undefined ? s.worldId || undefined : s.world ? worldIdFor(s.world) : undefined;

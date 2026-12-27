@@ -1,8 +1,13 @@
-import type { Bridge, Shot, ShotEdit, World } from '@minelens/core';
+import type { Bridge, SharedWorlds, Shot, ShotEdit, Sharing, World } from '@minelens/core';
 
 /** Where the interface gets its data from: this computer's library, or the cloud. */
-export interface Source {
-  subscribe(onShots: (shots: Shot[]) => void, onWorlds: (worlds: World[]) => void, onError: (message: string) => void): () => void;
+export interface Source extends Sharing {
+  subscribe(on: {
+    shots: (shots: Shot[]) => void;
+    worlds: (worlds: World[]) => void;
+    albums: (albums: SharedWorlds) => void;
+    error: (message: string) => void;
+  }): () => void;
   thumb(shot: Shot): string;
   /** The large picture. Reject means it is not available. */
   image(shot: Shot): Promise<string>;
@@ -20,15 +25,24 @@ export const bridge = window.minelens;
 
 export function desktopSource(b: Bridge): Source {
   return {
-    subscribe(onShots, onWorlds) {
-      void b.shots().then(onShots);
-      void b.worlds().then(onWorlds);
-      const stops = [b.onShots(onShots), b.onWorlds(onWorlds)];
+    subscribe({ shots, worlds, albums }) {
+      void b.shots().then(shots);
+      void b.worlds().then(worlds);
+      void b.albums().then(albums);
+      const stops = [b.onShots(shots), b.onWorlds(worlds), b.onAlbums(albums)];
       return () => stops.forEach((stop) => stop());
     },
     thumb: (s) => `shot://thumb/${s.id}`,
     image: async (s) => `shot://full/${s.id}`,
     edit: (s, edit) => b.edit(s.id, edit),
     saveWorld: (w) => b.saveWorld(w),
+    shareWorld: (w, nickname) => b.shareWorld(w, nickname),
+    invitation: (code) => b.invitation(code),
+    joinWorld: (code, nickname, worldId) => b.joinWorld(code, nickname, worldId),
+    renewInvite: (album) => b.renewInvite(album),
+    leaveWorld: (album, who) => b.leaveWorld(album, who),
+    closeWorld: (album) => b.closeWorld(album),
+    linkShot: (shot, world, withCoordinates) => b.linkShot(shot, world, withCoordinates),
+    unlinkShot: (shot) => b.unlinkShot(shot),
   };
 }

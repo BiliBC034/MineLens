@@ -151,7 +151,7 @@ export const FINDS = {
 
 export type FindId = keyof typeof FINDS;
 
-export const isFind = (id: string | undefined): id is FindId => id !== undefined && id in FINDS;
+export const isFind = (id: string | undefined): id is FindId => id !== undefined && Object.hasOwn(FINDS, id);
 
 /** What can be in a place, for the model to choose from: everything when the place is not known. */
 export function possibleFinds(group: FindGroup, dimension?: string): FindId[] {

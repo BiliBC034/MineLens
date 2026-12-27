@@ -27,6 +27,7 @@
     worldIdOf,
   } from '@minelens/core';
   import Combo from './Combo.svelte';
+  import SharePicture from './SharePicture.svelte';
   import SightIcon from './SightIcon.svelte';
   import { biomeChoices, findChoices, structureChoices } from './lib/choices.ts';
   import { biomesIn, coordsText, dayText, dimensionName, timeText } from './lib/format.ts';
@@ -37,6 +38,7 @@
     shot: stored,
     source,
     worlds,
+    signedIn,
     hasPrevious,
     hasNext,
     onstep,
@@ -45,6 +47,8 @@
     shot: Shot;
     source: Source;
     worlds: World[];
+    /** Sharing needs an account. */
+    signedIn: boolean;
     hasPrevious: boolean;
     hasNext: boolean;
     onstep: (n: number) => void;
@@ -80,11 +84,13 @@
   const unsure = $derived(shot.found ? [] : (shot.maybeFinds ?? []).filter(isFind).filter((id) => !found.includes(id)));
 
   const structures = $derived([{ value: 'none', name: t('noStructure') }, ...structureChoices()]);
+  /** Somebody else's, from a shared album: to look at, not to change. */
+  const author = $derived(shot.by && (shot.by.name || t('someone')));
   const biomes = $derived([{ value: '', name: t('biomeAuto') }, ...biomeChoices()]);
   const finds = $derived(findChoices().filter((c) => !found.includes(c.value as FindId)));
   const tags = $derived(
     Object.entries(shot.tags ?? {})
-      .filter(([key]) => key in DECISIONS)
+      .filter(([key]) => Object.hasOwn(DECISIONS, key))
       .map(([key, d]) => ({
         title: tx((DECISIONS as Record<string, DecisionSpec>)[key].title),
         label: decisionLabel(key, d.value, getLang()),
@@ -176,10 +182,14 @@
 
   <aside>
     <div class="top">
-      <button class="btn" aria-pressed={shot.favorite ?? false} onclick={() => edit({ favorite: !shot.favorite })}>
-        {shot.favorite ? '★' : '☆'}
-        {t('favorite')}
-      </button>
+      {#if author}
+        <p class="author">{t('takenBy', { n: author })}</p>
+      {:else}
+        <button class="btn" aria-pressed={shot.favorite ?? false} onclick={() => edit({ favorite: !shot.favorite })}>
+          {shot.favorite ? '★' : '☆'}
+          {t('favorite')}
+        </button>
+      {/if}
       <button class="btn" onclick={() => dialog?.close()}>{t('close')}</button>
     </div>
 
@@ -211,86 +221,108 @@
         <div class="row">
           <button class="btn" onclick={() => copy(coordsText(shot).replaceAll(' / ', ' '))}>{t('copyCoords')}</button>
           <button class="btn" onclick={() => copy(`/tp @s ${coordsText(shot).replaceAll(' / ', ' ')}`)}>{t('copyTp')}</button>
-          <button class="btn" onclick={startPlacing}>{t('editCoords')}</button>
+          {#if !author}<button class="btn" onclick={startPlacing}>{t('editCoords')}</button>{/if}
         </div>
         {#if copied}<p class="dim" role="status">{t('copied', { t: copied })}</p>{/if}
       {:else}
         <p class="dim">{t('noCoords')}</p>
-        <div class="row"><button class="btn" onclick={startPlacing}>{t('addCoords')}</button></div>
+        {#if !author}<div class="row"><button class="btn" onclick={startPlacing}>{t('addCoords')}</button></div>{/if}
       {/if}
     </section>
 
-    <section class="fields">
-      <label for="structure">{t('structure')}</label>
-      <div class="pick">
-        {#if structure}<SightIcon id={structure} size={40} />{/if}
-        <Combo id="structure" choices={structures} value={structure ?? 'none'} placeholder={t('typeToSearch')} {icon} onpick={(v) => edit({ structure: v })} />
-      </div>
-      {#if !structure && shot.structure === undefined && shot.maybe?.length}
-        <p class="dim small">{t('maybeOne')}</p>
-        <div class="row">
-          {#each shot.maybe.filter(isStructure) as id (id)}
-            <button class="btn guess" onclick={() => edit({ structure: id })}><SightIcon {id} size={24} />{tx(STRUCTURES[id].name)}</button>
-          {/each}
-        </div>
-      {/if}
-      {#if structure}
-        <p class="dim small">
-          {shot.structure
-            ? t('structureByYou')
-            : t('structureByAi', { p: Math.round((shot.tags?.structure?.p ?? 0) * 100) })}
-        </p>
-        {#if seed}
-          <p class="small ok">{t('seedConfirms', { x: seed.x, z: seed.z })}</p>
-        {:else if seed === null}
-          <p class="small bad">{t('seedDenies')}</p>
+    {#if author}
+      <section class="theirs">
+        {#if structure || found.length}
+          <ul class="around">
+            {#each [structure, ...found].filter(isSight) as id (id)}<li><SightIcon {id} size={30} />{tx(sightName(id))}</li>{/each}
+          </ul>
         {/if}
+        {#if biome}
+          <ul class="around">
+            {#each [biome, ...around] as id (id)}<li>{@render swatch(id)}{biomeName(id, getLang())}</li>{/each}
+          </ul>
+        {/if}
+        {#if world}<p>{t('world')}: {world.name}</p>{/if}
+      </section>
+      {#if shot.note}
+        <section>
+          <h3>{t('noteBy', { n: author })}</h3>
+          <p>{shot.note}</p>
+        </section>
       {/if}
-
-      <label for="finds">{t('alsoSeen')}</label>
-      {#if found.length}
-        <ul class="chips">
-          {#each found as id (id)}
-            <li>
-              <SightIcon {id} size={24} />{tx(sightName(id))}
-              <button onclick={() => edit({ found: found.filter((f) => f !== id) })} aria-label={t('removeFind', { f: tx(sightName(id)) })}>×</button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      <Combo id="finds" choices={finds} placeholder={t('addFind')} {icon} onpick={(v) => edit({ found: [...found, v] })} />
-      {#if unsure.length}
-        <p class="dim small">{t('maybeFinds')}</p>
-        <div class="row">
-          {#each unsure as id (id)}
-            <button class="btn guess" onclick={() => edit({ found: [...found, id] })}><SightIcon {id} size={24} />{tx(sightName(id))}</button>
-          {/each}
+    {:else}
+      <section class="fields">
+        <label for="structure">{t('structure')}</label>
+        <div class="pick">
+          {#if structure}<SightIcon id={structure} size={40} />{/if}
+          <Combo id="structure" choices={structures} value={structure ?? 'none'} placeholder={t('typeToSearch')} {icon} onpick={(v) => edit({ structure: v })} />
         </div>
-      {/if}
+        {#if !structure && shot.structure === undefined && shot.maybe?.length}
+          <p class="dim small">{t('maybeOne')}</p>
+          <div class="row">
+            {#each shot.maybe.filter(isStructure) as id (id)}
+              <button class="btn guess" onclick={() => edit({ structure: id })}><SightIcon {id} size={24} />{tx(STRUCTURES[id].name)}</button>
+            {/each}
+          </div>
+        {/if}
+        {#if structure}
+          <p class="dim small">
+            {shot.structure
+              ? t('structureByYou')
+              : t('structureByAi', { p: Math.round((shot.tags?.structure?.p ?? 0) * 100) })}
+          </p>
+          {#if seed}
+            <p class="small ok">{t('seedConfirms', { x: seed.x, z: seed.z })}</p>
+          {:else if seed === null}
+            <p class="small bad">{t('seedDenies')}</p>
+          {/if}
+        {/if}
 
-      <label for="biome">{t('biome')}</label>
-      <div class="pick">
-        {#if biome}{@render swatch(biome)}{/if}
-        <Combo id="biome" choices={biomes} value={biome ?? ''} placeholder={t('biomeUnknown')} {icon} onpick={(v) => edit({ biome: v })} />
-      </div>
-      {#if biome && !shot.biome}<p class="dim small">{t('biomeFromSeed')}</p>{/if}
-      {#if around.length}
-        <p class="dim small">{t('biomesAround')}</p>
-        <ul class="around">
-          {#each around as id (id)}<li>{@render swatch(id)}{biomeName(id, getLang())}</li>{/each}
-        </ul>
-      {/if}
+        <label for="finds">{t('alsoSeen')}</label>
+        {#if found.length}
+          <ul class="chips">
+            {#each found as id (id)}
+              <li>
+                <SightIcon {id} size={24} />{tx(sightName(id))}
+                <button onclick={() => edit({ found: found.filter((f) => f !== id) })} aria-label={t('removeFind', { f: tx(sightName(id)) })}>×</button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <Combo id="finds" choices={finds} placeholder={t('addFind')} {icon} onpick={(v) => edit({ found: [...found, v] })} />
+        {#if unsure.length}
+          <p class="dim small">{t('maybeFinds')}</p>
+          <div class="row">
+            {#each unsure as id (id)}
+              <button class="btn guess" onclick={() => edit({ found: [...found, id] })}><SightIcon {id} size={24} />{tx(sightName(id))}</button>
+            {/each}
+          </div>
+        {/if}
 
-      <label for="world">{t('world')}</label>
-      <select id="world" value={worldId ?? ''} onchange={(e) => chooseWorld(e.currentTarget.value)}>
-        <option value="">{t('noWorld')}</option>
-        {#each worlds as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
-        <option value="+">{t('newWorld')}</option>
-      </select>
-      {#if chunkbase}
-        <p class="small"><a href={chunkbase} target="_blank" rel="noopener">{t('openChunkbase')}</a></p>
-      {/if}
-    </section>
+        <label for="biome">{t('biome')}</label>
+        <div class="pick">
+          {#if biome}{@render swatch(biome)}{/if}
+          <Combo id="biome" choices={biomes} value={biome ?? ''} placeholder={t('biomeUnknown')} {icon} onpick={(v) => edit({ biome: v })} />
+        </div>
+        {#if biome && !shot.biome}<p class="dim small">{t('biomeFromSeed')}</p>{/if}
+        {#if around.length}
+          <p class="dim small">{t('biomesAround')}</p>
+          <ul class="around">
+            {#each around as id (id)}<li>{@render swatch(id)}{biomeName(id, getLang())}</li>{/each}
+          </ul>
+        {/if}
+
+        <label for="world">{t('world')}</label>
+        <select id="world" value={worldId ?? ''} onchange={(e) => chooseWorld(e.currentTarget.value)}>
+          <option value="">{t('noWorld')}</option>
+          {#each worlds as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
+          <option value="+">{t('newWorld')}</option>
+        </select>
+        {#if chunkbase}
+          <p class="small"><a href={chunkbase} target="_blank" rel="noopener">{t('openChunkbase')}</a></p>
+        {/if}
+      </section>
+    {/if}
 
     {#if shot.caption}
       <section>
@@ -313,17 +345,20 @@
       </section>
     {/if}
 
-    <section>
-      <label for="note"><h3>{t('yourNote')}</h3></label>
-      <textarea
-        id="note"
-        rows="2"
-        maxlength="2000"
-        bind:value={note}
-        placeholder={t('noteHint')}
-        onchange={() => edit({ note: note.trim() })}
-      ></textarea>
-    </section>
+    {#if !author}
+      <section>
+        <label for="note"><h3>{t('yourNote')}</h3></label>
+        <textarea
+          id="note"
+          rows="2"
+          maxlength="2000"
+          bind:value={note}
+          placeholder={t('noteHint')}
+          onchange={() => edit({ note: note.trim() })}
+        ></textarea>
+      </section>
+      <SharePicture {shot} {world} {source} {signedIn} onedit={edit} />
+    {/if}
 
     <p class="dim small">
       {dayText(shot.takenAt)}, {timeText(shot.takenAt)}<br />
@@ -333,15 +368,15 @@
     {#if error}<p class="bad" role="alert">{error}</p>{/if}
 
     <div class="row">
-      {#if bridge}
+      {#if bridge && !author}
         <button class="btn" onclick={() => bridge!.reveal(shot.id)}>{t('showFile')}</button>
-      {:else if full}
+      {:else if full && !bridge}
         <a class="btn" href={full} download={shot.file.replace(/\.png$/i, '.webp')}>{t('download')}</a>
       {/if}
       {#if confirming}
         <button class="btn bad" onclick={() => (edit({ deleted: true }), dialog?.close())}>{t('removeYes')}</button>
         <button class="btn" onclick={() => (confirming = false)}>{t('cancel')}</button>
-      {:else}
+      {:else if !author}
         <button class="btn" onclick={() => (confirming = true)}>{t('remove')}</button>
       {/if}
     </div>
@@ -489,6 +524,14 @@
     display: flex;
     align-items: center;
     gap: 0.4rem;
+  }
+  .author {
+    align-self: center;
+    font-weight: 650;
+  }
+  .theirs {
+    display: grid;
+    gap: 0.7rem;
   }
   .chips {
     display: flex;

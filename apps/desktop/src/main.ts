@@ -2,11 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  type AlbumCloud,
   cleanEdit,
   guessLang,
   type Key,
   LANGS,
+  leaveEverything,
   type Settings,
+  type SharedWorlds,
+  sharing,
   type Shot,
   type ShotEdit,
   type Status,
@@ -27,16 +31,19 @@ import {
   shell,
   Tray,
 } from 'electron';
+import { Albums } from './albums.ts';
 import { setAutostart, startedHidden } from './autostart.ts';
 import { Cloud, type Session, signInWithGoogle } from './cloud.ts';
 import { findGameDirs } from './folders.ts';
 import { GameWatcher } from './game.ts';
+import { cloudCopy } from './images.ts';
 import { Installer } from './installer.ts';
 import { type Entry, Library } from './library.ts';
 import { requestGoogleToken } from './link.ts';
 import { DECIDER_FILES, sizeOf, WRITER_FILES } from './models.ts';
 import { Pipeline, shared } from './pipeline.ts';
 import { listSaves } from './saves.ts';
+import { SHARING } from './sharing.ts';
 import { selfTest } from './selftest.ts';
 import { JsonFile } from './store.ts';
 import { uninstall } from './uninstall.ts';
@@ -73,6 +80,8 @@ const config = new JsonFile(path.join(data, 'config.json'), {
 });
 const library = new Library(path.join(data, 'library.json'));
 const worlds = new Worlds(path.join(data, 'worlds.json'));
+const thumbDir = path.join(data, 'thumbs');
+const albums = new Albums(path.join(data, 'albums.json'), { library, worlds, thumb: (id) => path.join(thumbDir, `${id}.webp`) });
 const language = () => config.data.language || guessLang(app.getPreferredSystemLanguages());
 const t = (key: Key, vars?: Record<string, string | number>) => translate(language(), key, vars);
 
@@ -114,9 +123,10 @@ const pipeline = new Pipeline({
   installer,
   binDir: path.join(resources, 'llama'),
   modelDir: path.join(data, 'models'),
-  thumbDir: path.join(data, 'thumbs'),
+  thumbDir,
   gameDirs: () => config.data.gameDirs,
   cloud: () => cloud,
+  albums,
   onSignedOut: () => signOut(),
   onChange: statusChanged,
   onNewShot: (e) => {
@@ -174,11 +184,26 @@ function status(): Status {
   };
 }
 
-const visible = (): Shot[] =>
-  library
+const visible = (): Shot[] => [
+  ...library
     .all()
     .filter((e) => !e.deleted)
-    .map((e) => ({ ...shared(e), ...cleanEdit(e), editedAt: e.editedAt }));
+    .map((e) => ({ ...shared(e), ...cleanEdit(e), editedAt: e.editedAt })),
+  ...albums.shots(),
+];
+const sharedWorlds = (): SharedWorlds => ({ me: cloud?.session.uid ?? '', albums: albums.all() });
+
+/** What sharing needs, from this computer's own library. */
+const albumCloud = (c: Cloud): AlbumCloud => ({
+  uid: c.session.uid,
+  apply: (writes) => c.apply(writes),
+  read: (path) => c.read(path),
+  shotsIn: (album, by) => c.shotsIn(album, by),
+  linksOf: (uid) => c.linksOf(uid),
+  worlds: async () => worlds.all(),
+  saveWorld: async (w) => worlds.save(w),
+  picture: async (s) => cloudCopy(fs.readFileSync(library.get(s.id)!.path)),
+});
 
 /** At most a few updates per second reach the window. */
 function throttled(fn: () => void) {
@@ -205,6 +230,13 @@ worlds.on(
   'change',
   throttled(() => window?.webContents.send('worlds-changed', worlds.all())),
 );
+albums.on(
+  'change',
+  throttled(() => {
+    window?.webContents.send('albums-changed', sharedWorlds());
+    window?.webContents.send('shots-changed', visible());
+  }),
+);
 
 function saveSession(session: Session | null) {
   // Without a system keyring the session only lasts until the app closes.
@@ -225,6 +257,7 @@ function restoreSession() {
 function signOut() {
   cloud = null;
   saveSession(null);
+  albums.reset();
   library.resetSync();
   worlds.resetSync();
   statusChanged();
@@ -293,9 +326,15 @@ function serveFiles() {
     return net.fetch(pathToFileURL(file).toString());
   });
   // shot://thumb/<id> and shot://full/<id>: only files the library knows can be read.
-  protocol.handle('shot', (req) => {
+  protocol.handle('shot', async (req) => {
     const url = new URL(req.url);
-    const entry = library.get(url.pathname.slice(1));
+    const id = url.pathname.slice(1);
+    const entry = library.get(id);
+    if (!entry && albums.has(id)) {
+      const picture = url.host === 'full' && cloud ? await albums.picture(id, cloud).catch(() => null) : null;
+      if (picture) return new Response(new Uint8Array(picture), { headers: { 'content-type': 'image/webp' } });
+      return url.host === 'thumb' && fs.existsSync(pipeline.thumb(id)) ? net.fetch(pathToFileURL(pipeline.thumb(id)).toString()) : new Response(null, { status: 404 });
+    }
     const file = entry && (url.host === 'full' && fs.existsSync(entry.path) ? entry.path : pipeline.thumb(entry.id));
     if (!file || !fs.existsSync(file)) return new Response(null, { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
@@ -312,12 +351,13 @@ function handle<A extends unknown[]>(name: string, fn: (...args: A) => unknown) 
 handle('shots', visible);
 handle('status', status);
 handle('worlds', () => worlds.all());
+handle('albums', sharedWorlds);
 handle('edit', (id: string, edit: ShotEdit) => {
   library.edit(id, cleanEdit(edit));
   pipeline.kick();
 });
 handle('saveWorld', ({ id, name, seed, version, deleted }: World) => {
-  worlds.save({ id, name, seed, version, deleted, editedAt: 0 });
+  worlds.save({ id, name, seed, version, deleted, album: worlds.get(id)?.album, editedAt: 0 });
   pipeline.kick();
 });
 handle('localWorlds', () => listSaves(findGameDirs(config.data.gameDirs)));
@@ -341,6 +381,8 @@ handle('connect', async () => {
   worlds.resetSync();
   cloud = new Cloud(session);
   saveSession(session);
+  // The window can offer to share from now on.
+  albums.emit('change');
   showWindow();
   pipeline.kick();
   statusChanged();
@@ -353,9 +395,19 @@ handle('deleteAccount', async () => {
   if (session.uid !== uid) throw new Error(t('deleteOther'));
   // Signed out first, so that nothing is uploaded while it is being deleted.
   signOut();
-  await new Cloud(session).deleteAccount();
+  const old = new Cloud(session);
+  await leaveEverything({ ...albumCloud(old), worlds: async () => (await old.worldsSince(0)).filter((w) => !w.deleted) });
+  await old.deleteAccount();
   showWindow();
 });
+for (const name of SHARING) {
+  handle(name, async (...args: unknown[]) => {
+    if (!cloud) throw new Error('signed out');
+    const result = await (sharing(albumCloud(cloud))[name] as (...args: unknown[]) => Promise<unknown>)(...args);
+    pipeline.kick();
+    return result;
+  });
+}
 handle('installAi', () => void installAi());
 handle('removeWriter', async () => {
   if (config.data.captions) return;
@@ -420,6 +472,7 @@ app.on('before-quit', () => {
   pipeline.stop();
   library.flush();
   worlds.flush();
+  albums.flush();
   config.flush();
 });
 
@@ -465,4 +518,8 @@ void app.whenReady().then(() => {
     pipeline.scan();
     if (cloud && (window || game.isRunning)) pipeline.kick();
   }, 5 * 60_000);
+  // With an album open, what the others add should not take long to show up.
+  setInterval(() => {
+    if (cloud && window && albums.all().length) pipeline.kick();
+  }, 45_000);
 });

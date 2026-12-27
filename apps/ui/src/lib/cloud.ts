@@ -1,4 +1,25 @@
-import type { Shot, ShotEdit, World } from '@minelens/core';
+import {
+  type Album,
+  type AlbumCloud,
+  type Present,
+  type PublicShot,
+  type SharedShot,
+  type Shot,
+  type ShotEdit,
+  type World,
+  type Write,
+  albumChanges,
+  cleanAlbum,
+  dropWrites,
+  fingerprint,
+  fromAlbum,
+  fromLink,
+  hideWrites,
+  leaveEverything,
+  ownId,
+  putWrites,
+  sharing,
+} from '@minelens/core';
 import { firebaseConfig } from '@minelens/core/firebase';
 import { Capacitor } from '@capacitor/core';
 import { initializeApp } from 'firebase/app';
@@ -17,10 +38,12 @@ import {
   signOut,
 } from 'firebase/auth';
 import {
-  type Bytes,
+  Bytes,
   collection,
   connectFirestoreEmulator,
+  deleteField,
   doc,
+  FieldPath,
   getDoc,
   getDocs,
   initializeFirestore,
@@ -30,7 +53,9 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
   query,
+  serverTimestamp,
   setDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { FORGET } from './forget.ts';
@@ -106,6 +131,7 @@ export async function deleteAccount() {
   // Firebase only lets go of an account whose owner has just proved who they are.
   if (native) await reauthenticateWithCredential(user, GoogleAuthProvider.credential(await nativeCredential()));
   else await reauthenticateWithPopup(user, googleProvider());
+  await leaveEverything(albumCloud(user.uid));
   for (const name of ['shots', 'worlds']) {
     for (;;) {
       const { docs } = await getDocs(query(collection(db, 'users', user.uid, name), limit(200)));
@@ -123,44 +149,192 @@ export async function deleteAccount() {
 }
 
 type CloudShot = Shot & { thumb?: Bytes };
+type CloudShared = SharedShot & { thumb?: Bytes; at?: unknown };
 
 const toUrl = (bytes: Bytes) => URL.createObjectURL(new Blob([bytes.toUint8Array() as BlobPart], { type: 'image/webp' }));
+const denied = (e: unknown) => (e as { code?: string }).code === 'permission-denied';
+
+/** What the rules let us see at a path, if anything. */
+async function read<T>(path: string): Promise<T | null> {
+  try {
+    return ((await getDoc(doc(db, path))).data() as T | undefined) ?? null;
+  } catch (e) {
+    if (denied(e)) return null;
+    throw e;
+  }
+}
+
+/** The same changes that the desktop app sends over REST. */
+async function apply(writes: Write[]) {
+  for (let i = 0; i < writes.length; i += 100) {
+    const batch = writeBatch(db);
+    for (const w of writes.slice(i, i + 100)) {
+      const ref = doc(db, w.path);
+      if ('delete' in w) {
+        batch.delete(ref);
+        continue;
+      }
+      const data: Record<string, unknown> = Object.fromEntries(
+        Object.entries(w.data)
+          .filter(([, v]) => v !== undefined)
+          .map(([k, v]) => [k, v instanceof Uint8Array ? Bytes.fromUint8Array(v) : v]),
+      );
+      for (const [first, second] of w.mask ?? []) {
+        // A field that is in the mask and has no value is to be emptied.
+        if (second === undefined) data[first] ??= deleteField();
+        else data[first] = { [second]: deleteField(), ...(data[first] as object) };
+      }
+      if (w.stamp) data.at = serverTimestamp();
+      if (w.mask) batch.set(ref, data, { mergeFields: [...w.mask, ...(w.stamp ? [['at']] : [])].map((path) => new FieldPath(...path)) });
+      else batch.set(ref, data);
+    }
+    await batch.commit();
+  }
+}
+
+const withoutBlanks = (o: object) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+const saveWorld = (uid: string, w: World) => setDoc(doc(db, 'users', uid, 'worlds', w.id), withoutBlanks({ ...w, editedAt: Date.now() }));
+const idsOf = async (path: string, by?: string) =>
+  (await getDocs(by ? query(collection(db, path), where('by', '==', by)) : collection(db, path))).docs.map((d) => d.id);
+
+const albumCloud = (uid: string): AlbumCloud => ({
+  uid,
+  apply,
+  read,
+  shotsIn: (album, by) => idsOf(`albums/${album}/shots`, by),
+  linksOf: (by) => idsOf('links', by),
+  worlds: async () => (await getDocs(collection(db, 'users', uid, 'worlds'))).docs.map((d) => d.data() as World).filter((w) => !w.deleted),
+  saveWorld: (w) => saveWorld(uid, w),
+  async picture(s) {
+    const image = await read<{ data?: Bytes }>(`users/${uid}/images/${s.id}`);
+    if (!image?.data) throw new Error('La imagen no está en la nube.');
+    return image.data.toUint8Array();
+  },
+});
+
+/** A picture that somebody has made public. Nobody needs an account to see it. */
+export async function publicShot(code: string): Promise<(PublicShot & { url: string }) | null> {
+  const found = await read<Omit<PublicShot, 'data'> & { data: Bytes }>(`links/${code}`);
+  return found && { ...fromLink({ ...found, data: new Uint8Array() }), url: toUrl(found.data) };
+}
+
+/** An album being listened to. */
+interface Open {
+  album?: Album;
+  shots: CloudShared[];
+  /** Whether `shots` is what the server has, and not only what this device remembered. */
+  fresh: boolean;
+  stop: () => void;
+}
 
 export function cloudSource(uid: string): Source {
   const thumbs = new Map<string, string>();
   const images = new Map<string, string>();
   const shots = collection(db, 'users', uid, 'shots');
   const worlds = collection(db, 'users', uid, 'worlds');
+  const io = albumCloud(uid);
 
   return {
-    subscribe(onShots, onWorlds, onError) {
+    ...sharing(io),
+    subscribe(on) {
+      let mine: CloudShot[] | undefined;
+      let myWorlds: World[] = [];
+      let fresh = false;
+      let timer = 0;
+      const open = new Map<string, Open>();
+      const keepThumb = (s: { id: string; thumb?: Bytes }) => s.thumb && !thumbs.has(s.id) && thumbs.set(s.id, toUrl(s.thumb));
+
+      function show() {
+        if (!mine) return;
+        const theirs = myWorlds.flatMap((w) => {
+          const here = open.get(w.album ?? '');
+          const album = here?.album;
+          return album ? here.shots.filter((s) => s.by !== uid && !s.deleted).map(({ thumb: _, at: __, ...s }) => fromAlbum(s, album, w.id)) : [];
+        });
+        on.shots([...mine.map(({ thumb: _, ...s }) => s), ...theirs]);
+        on.albums({ me: uid, albums: [...open.values()].flatMap((o) => (o.album ? [o.album] : [])) });
+        clearTimeout(timer);
+        timer = window.setTimeout(() => void contribute().catch((e) => denied(e) || on.error(String(e))), 1500);
+      }
+
+      /** Gives each album my pictures of its world as they are now. The desktop app does the same; whoever gets there first. */
+      async function contribute() {
+        if (!fresh || !mine || [...open.values()].some((o) => !o.fresh || !o.album)) return;
+        const present = new Map<string, Present>();
+        for (const [album, { shots }] of open) {
+          for (const { by, thumb: _, at: __, ...s } of shots) if (by === uid && !s.deleted) present.set(ownId(s.id), { album, print: fingerprint(s) });
+        }
+        const { put, drop } = albumChanges(mine, myWorlds, uid, present);
+        await apply(drop.flatMap(({ id, album }) => [...dropWrites(id, album, uid), ...(mine!.some((s) => s.id === id) ? hideWrites(id, uid) : [])]));
+        await apply(put.flatMap(({ shot, album }) => {
+          const { thumb } = shot as CloudShot;
+          return thumb ? putWrites(shot, album, uid, thumb.toUint8Array()) : [];
+        }));
+      }
+
+      function listen(id: string) {
+        const here: Open = { shots: [], fresh: false, stop: () => {} };
+        open.set(id, here);
+        const over = (e: unknown) => {
+          here.stop();
+          open.delete(id);
+          // It has been closed, or I am no longer in it. The world and my pictures of it are still mine.
+          if (denied(e)) for (const w of myWorlds) if (w.album === id) void saveWorld(uid, { ...w, album: undefined });
+          show();
+        };
+        const stops = [
+          onSnapshot(doc(db, 'albums', id), (d) => ((here.album = d.exists() ? cleanAlbum(d.data() as Album) : undefined), show()), over),
+          onSnapshot(
+            collection(db, 'albums', id, 'shots'),
+            (snap) => {
+              here.shots = snap.docs.map((d) => d.data({ serverTimestamps: 'none' }) as CloudShared);
+              here.fresh ||= !snap.metadata.fromCache;
+              here.shots.forEach(keepThumb);
+              show();
+            },
+            over,
+          ),
+        ];
+        here.stop = () => stops.forEach((stop) => stop());
+      }
+
       const stopWorlds = onSnapshot(
         worlds,
-        (snap) => onWorlds(snap.docs.map((d) => d.data() as World).filter((w) => !w.deleted)),
-        (e) => onError(e.message),
+        (snap) => {
+          myWorlds = snap.docs.map((d) => d.data() as World).filter((w) => !w.deleted);
+          const wanted = new Set(myWorlds.flatMap((w) => (w.album ? [w.album] : [])));
+          for (const [id, o] of open) if (!wanted.has(id)) (o.stop(), open.delete(id));
+          for (const id of wanted) if (!open.has(id)) listen(id);
+          on.worlds(myWorlds);
+          show();
+        },
+        (e) => on.error(e.message),
       );
       const stopShots = onSnapshot(
         query(shots, orderBy('takenAt', 'desc')),
         (snap) => {
-          const list = snap.docs.map((d) => d.data() as CloudShot).filter((s) => !s.deleted);
-          for (const s of list) if (s.thumb && !thumbs.has(s.id)) thumbs.set(s.id, toUrl(s.thumb));
-          onShots(list.map(({ thumb: _, ...s }) => s));
+          mine = snap.docs.map((d) => d.data() as CloudShot).filter((s) => !s.deleted);
+          fresh ||= !snap.metadata.fromCache;
+          mine.forEach(keepThumb);
+          show();
         },
-        (e) => onError(e.message),
+        (e) => on.error(e.message),
       );
       return () => {
+        clearTimeout(timer);
         stopWorlds();
         stopShots();
+        for (const o of open.values()) o.stop();
       };
     },
     thumb: (s) => thumbs.get(s.id) ?? '',
     async image(s) {
       const cached = images.get(s.id);
       if (cached) return cached;
-      const snap = await getDoc(doc(db, 'users', uid, 'images', s.id));
-      const data = snap.data()?.data as Bytes | undefined;
-      if (!data) throw new Error('La imagen no está en la nube.');
-      const url = toUrl(data);
+      // Other people's large pictures stay with them.
+      const image = await read<{ data?: Bytes }>(s.by ? `users/${s.by.id}/images/${ownId(s.id)}` : `users/${uid}/images/${s.id}`);
+      if (!image?.data) throw new Error('La imagen no está en la nube.');
+      const url = toUrl(image.data);
       images.set(s.id, url);
       return url;
     },
@@ -170,9 +344,6 @@ export function cloudSource(uid: string): Source {
       if (edit.deleted) batch.delete(doc(db, 'users', uid, 'images', s.id));
       await batch.commit();
     },
-    saveWorld(w: World) {
-      const fields = Object.fromEntries(Object.entries({ ...w, editedAt: Date.now() }).filter(([, v]) => v !== undefined));
-      return setDoc(doc(worlds, w.id), fields);
-    },
+    saveWorld: (w) => saveWorld(uid, w),
   };
 }

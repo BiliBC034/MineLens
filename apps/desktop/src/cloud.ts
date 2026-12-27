@@ -1,4 +1,4 @@
-import { EDITABLE, type Shot, type ShotEdit, type World } from '@minelens/core';
+import { EDITABLE, type SharedShot, type Shot, type ShotEdit, type World, type Write } from '@minelens/core';
 import { firebaseConfig } from '@minelens/core/firebase';
 
 type Value =
@@ -7,10 +7,14 @@ type Value =
   | { integerValue: string }
   | { doubleValue: number }
   | { stringValue: string }
+  | { timestampValue: string }
   | { bytesValue: string }
   | { arrayValue: { values?: Value[] } }
   | { mapValue: { fields: Fields } };
 type Fields = Record<string, Value>;
+
+/** One line of an album: a picture, or the mark that one has left. */
+export type AlbumChange = SharedShot & { at: string; thumb?: string };
 
 export interface Session {
   uid: string;
@@ -50,6 +54,11 @@ export function decode(v: Value): unknown {
 export const decodeFields = (f: Fields) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, decode(v)]));
 
 export class SignedOutError extends Error {}
+/** The rules say no: for a shared album, that it is over or that one is no longer in it. */
+export class DeniedError extends Error {}
+
+/** Account ids may start with a digit, which a field path only takes between quotes. */
+const fieldPath = (path: string[]) => path.map((p) => (/^[A-Za-z_]\w*$/.test(p) ? p : `\`${p}\``)).join('.');
 
 async function post<T>(url: string, body: unknown, token?: string): Promise<T> {
   const res = await fetch(url, {
@@ -61,6 +70,7 @@ async function post<T>(url: string, body: unknown, token?: string): Promise<T> {
   if (res.ok) return (await res.json()) as T;
   const text = await res.text();
   if (/TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN/.test(text)) throw new SignedOutError(text);
+  if (res.status === 403) throw new DeniedError(`403 ${text.slice(0, 300)}`);
   throw new Error(`${res.status} ${text.slice(0, 300)}`);
 }
 
@@ -135,12 +145,7 @@ export class Cloud {
   async deleteAccount() {
     for (const collectionId of ['shots', 'worlds'] as const) {
       for (;;) {
-        const rows = await post<{ document?: { name: string } }[]>(
-          `${FIRESTORE}/users/${this.session.uid}:runQuery`,
-          { structuredQuery: { select: { fields: [{ fieldPath: '__name__' }] }, from: [{ collectionId }], limit: 200 } },
-          await this.auth(),
-        );
-        const ids = rows.flatMap((r) => (r.document ? [r.document.name.split('/').at(-1)!] : []));
+        const ids = await this.ids(`users/${this.session.uid}`, collectionId, undefined, 200);
         if (!ids.length) break;
         await this.commit(
           ids.flatMap((id) => [
@@ -153,6 +158,71 @@ export class Cloud {
     await post(`https://identitytoolkit.googleapis.com/v1/accounts:delete?key=${apiKey}`, { idToken: await this.auth() });
   }
 
+  /** Some at a time, since a single request can only take so much. */
+  async apply(writes: Write[]) {
+    for (let i = 0; i < writes.length; i += 100) {
+      await this.commit(
+        writes.slice(i, i + 100).map((w) => {
+          const name = `${DB}/${w.path}`;
+          if ('delete' in w) return { delete: name };
+          return {
+            update: { name, fields: encodeFields(w.data) },
+            ...(w.mask && { updateMask: { fieldPaths: w.mask.map(fieldPath) } }),
+            ...(w.stamp && { updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }] }),
+          };
+        }),
+      );
+    }
+  }
+
+  /** Null when there is nothing there, or when it is not for us to see. */
+  async read<T>(path: string): Promise<T | null> {
+    const res = await fetch(`${FIRESTORE}/${path}`, {
+      headers: { authorization: `Bearer ${await this.auth()}` },
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (res.status === 404 || res.status === 403) return null;
+    if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 300)}`);
+    return decodeFields(((await res.json()) as { fields?: Fields }).fields ?? {}) as T;
+  }
+
+  /** What has changed in an album since the last time, by the server's own clock. */
+  async albumSince(album: string, at: string) {
+    const rows = await this.query(`albums/${album}`, {
+      from: [{ collectionId: 'shots' }],
+      where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN', value: { timestampValue: at } } },
+      orderBy: [{ field: { fieldPath: 'at' } }],
+    });
+    return rows.map((d) => decodeFields(d.fields!) as unknown as AlbumChange);
+  }
+
+  async shotsIn(album: string, by?: string) {
+    return this.ids(`albums/${album}`, 'shots', by);
+  }
+
+  async linksOf(uid: string) {
+    return this.ids('', 'links', uid);
+  }
+
+  private async ids(parent: string, collectionId: string, by?: string, limit?: number) {
+    const rows = await this.query(parent, {
+      select: { fields: [{ fieldPath: '__name__' }] },
+      from: [{ collectionId }],
+      ...(by && { where: { fieldFilter: { field: { fieldPath: 'by' }, op: 'EQUAL', value: { stringValue: by } } } }),
+      ...(limit && { limit }),
+    });
+    return rows.map((d) => d.name.split('/').at(-1)!);
+  }
+
+  private async query(parent: string, structuredQuery: object) {
+    const rows = await post<{ document?: { name: string; fields?: Fields } }[]>(
+      `${FIRESTORE}${parent && `/${parent}`}:runQuery`,
+      { structuredQuery },
+      await this.auth(),
+    );
+    return rows.flatMap((r) => (r.document ? [r.document] : []));
+  }
+
   editsSince(time: number) {
     return this.changed<ShotEdit & { id: string; editedAt: number }>('shots', time, [...EDITABLE, 'id', 'editedAt']);
   }
@@ -162,18 +232,12 @@ export class Cloud {
   }
 
   private async changed<T>(collectionId: 'shots' | 'worlds', time: number, only?: string[]): Promise<T[]> {
-    const rows = await post<{ document?: { name: string; fields: Fields } }[]>(
-      `${FIRESTORE}/users/${this.session.uid}:runQuery`,
-      {
-        structuredQuery: {
-          ...(only && { select: { fields: only.map((fieldPath) => ({ fieldPath })) } }),
-          from: [{ collectionId }],
-          where: { fieldFilter: { field: { fieldPath: 'editedAt' }, op: 'GREATER_THAN', value: encode(time) } },
-          orderBy: [{ field: { fieldPath: 'editedAt' } }],
-        },
-      },
-      await this.auth(),
-    );
-    return rows.flatMap((r) => (r.document ? [decodeFields(r.document.fields) as T] : []));
+    const rows = await this.query(`users/${this.session.uid}`, {
+      ...(only && { select: { fields: only.map((fieldPath) => ({ fieldPath })) } }),
+      from: [{ collectionId }],
+      where: { fieldFilter: { field: { fieldPath: 'editedAt' }, op: 'GREATER_THAN', value: encode(time) } },
+      orderBy: [{ field: { fieldPath: 'editedAt' } }],
+    });
+    return rows.map((d) => decodeFields(d.fields!) as T);
   }
 }

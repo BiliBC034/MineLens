@@ -47,12 +47,19 @@ export interface Shot {
   structure?: string;
   /** Everything the user says is in the picture. Wins over `finds`. */
   found?: string[];
+  /** Kept out of the shared album that its world is part of. */
+  private?: boolean;
+  /** The code of the public link to it; '' when it has been withdrawn. */
+  link?: string;
   /** When the user last changed something. */
   editedAt?: number;
+
+  /** Whose it is, when somebody else took it: it comes from a shared album and cannot be edited. */
+  by?: { id: string; name: string };
 }
 
 /** What people can change, on any of their devices. Coordinates too, for pictures taken without F3. */
-export const EDITABLE = ['favorite', 'note', 'deleted', 'worldId', 'structure', 'found', 'biome', 'x', 'y', 'z', 'dimension'] as const;
+export const EDITABLE = ['favorite', 'note', 'deleted', 'worldId', 'structure', 'found', 'biome', 'private', 'link', 'x', 'y', 'z', 'dimension'] as const;
 export type ShotEdit = Partial<Pick<Shot, (typeof EDITABLE)[number]>>;
 
 /** Keeps only what may be edited, so nothing else can be slipped in. */

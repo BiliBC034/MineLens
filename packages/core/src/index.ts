@@ -9,6 +9,7 @@ export * from './i18n.ts';
 export * from './ocr.ts';
 export * from './places.ts';
 export * from './seed.ts';
+export * from './share.ts';
 export * from './shot.ts';
 export * from './sights.ts';
 export * from './structure-sets.ts';

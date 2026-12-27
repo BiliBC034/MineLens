@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Shot, Status, World } from '@minelens/core';
+  import type { SharedWorlds, Shot, Status, World } from '@minelens/core';
   import { MODEL_NAMES, decisionLabel, dimensionOf, findPlaces, hasCoords, worldIdOf } from '@minelens/core';
   import { Capacitor } from '@capacitor/core';
   import type { User } from 'firebase/auth';
@@ -7,8 +7,10 @@
   import Detail from './Detail.svelte';
   import Gallery from './Gallery.svelte';
   import Glyph from './Glyph.svelte';
+  import Join from './Join.svelte';
   import Landing from './Landing.svelte';
   import MapView from './MapView.svelte';
+  import PublicPicture from './PublicPicture.svelte';
   import Settings from './Settings.svelte';
   import SignIn from './SignIn.svelte';
   import Structures from './Structures.svelte';
@@ -20,7 +22,11 @@
   type View = 'captures' | 'structures' | 'map' | 'worlds' | 'settings';
   const VIEWS: View[] = ['captures', 'structures', 'map', 'worlds', 'settings'];
 
-  const connecting = location.hash.startsWith('#/conectar');
+  const [route, query] = location.hash.split('?');
+  const connecting = route === '#/conectar';
+  const code = new URLSearchParams(query).get('c') ?? '';
+  /** An invitation waits here until the person has signed in. */
+  let joining = $state(route === '#/unirse');
   const native = Capacitor.isNativePlatform();
 
   let source = $state.raw<Source | null>(bridge ? desktopSource(bridge) : null);
@@ -28,13 +34,14 @@
   let status = $state.raw<Status | null>(null);
   let shots = $state.raw<Shot[] | null>(null);
   let worlds = $state.raw<World[]>([]);
+  let shared = $state.raw<SharedWorlds>({ me: '', albums: [] });
   let error = $state('');
 
   let view = $state<View>('captures');
   let text = $state('');
   let dimension = $state('');
   let scene = $state('');
-  let only = $state<'' | 'coords' | 'favorite'>('');
+  let only = $state<'' | 'coords' | 'favorite' | 'mine' | 'theirs'>('');
   /** Shared by every section: '' is all of them, '-' those without one. */
   let world = $state('');
   let openId = $state<string | null>(null);
@@ -59,11 +66,12 @@
   }
 
   $effect(() =>
-    source?.subscribe(
-      (s) => (shots = [...s].sort((a, b) => b.takenAt - a.takenAt)),
-      (w) => (worlds = [...w].sort((a, b) => a.name.localeCompare(b.name))),
-      (m) => (error = m),
-    ),
+    source?.subscribe({
+      shots: (s) => (shots = [...s].sort((a, b) => b.takenAt - a.takenAt)),
+      worlds: (w) => (worlds = [...w].sort((a, b) => a.name.localeCompare(b.name))),
+      albums: (a) => (shared = a),
+      error: (m) => (error = m),
+    }),
   );
 
   // One element scrolls for every section, so each has to remember where it was left.
@@ -91,6 +99,8 @@
         (!scene || s.tags?.scene?.value === scene) &&
         (only !== 'coords' || hasCoords(s)) &&
         (only !== 'favorite' || s.favorite) &&
+        (only !== 'mine' || !s.by) &&
+        (only !== 'theirs' || s.by) &&
         words.every((w) => index.get(s.id)!.includes(w)),
     ),
   );
@@ -140,14 +150,17 @@
   });
 </script>
 
-<svelte:window onpopstate={() => (openId = null)} />
+<!-- Links to other parts of the page only work from the start. -->
+<svelte:window onpopstate={() => (openId = null)} onhashchange={() => location.hash.startsWith('#/') && location.reload()} />
 
 {#if connecting && !bridge}
   <Connect />
+{:else if route === '#/captura' && !bridge}
+  <PublicPicture {code} />
 {:else if !bridge && user === undefined}
   <p class="wait">{t('loading')}</p>
 {:else if !source}
-  {#if native}<SignIn full />{:else}<Landing />{/if}
+  {#if native || joining}<SignIn full invited={joining} />{:else}<Landing />{/if}
 {:else}
   <div class="shell">
     <header>
@@ -195,6 +208,10 @@
           <option value="">{t('showAll')}</option>
           <option value="coords">{t('onlyCoords')}</option>
           <option value="favorite">{t('onlyFavorites')}</option>
+          {#if all.some((s) => s.by)}
+            <option value="mine">{t('onlyMine')}</option>
+            <option value="theirs">{t('onlyTheirs')}</option>
+          {/if}
         </select>
       </form>
     {/if}
@@ -216,7 +233,7 @@
       {:else if shots === null}
         {#if !error}<p class="wait">{t('loading')}</p>{/if}
       {:else if view === 'worlds'}
-        <Worlds {worlds} shots={all} {places} {source} />
+        <Worlds {worlds} shots={all} {places} {shared} {source} onjoin={() => (joining = true)} />
       {:else if view === 'structures'}
         <Structures {places} {worlds} {source} bind:world onopen={show} onmap={showOnMap} />
       {:else if view === 'map'}
@@ -237,8 +254,22 @@
     </main>
   </div>
 
+  {#if joining}
+    <Join
+      {source}
+      {worlds}
+      {code}
+      onclose={(joined) => {
+        joining = false;
+        if (location.hash) history.replaceState(null, '', location.pathname);
+        if (joined) view = 'worlds';
+      }}
+    />
+  {/if}
+
   {#if open}
     <Detail
+      signedIn={Boolean(shared.me)}
       shot={open}
       {source}
       {worlds}

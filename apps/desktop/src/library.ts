@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { Shot, ShotEdit } from '@minelens/core';
+import type { Present, Shot, ShotEdit } from '@minelens/core';
 import { JsonFile } from './store.ts';
 
 /** A shot plus what only this computer needs to know about it. */
@@ -17,6 +17,8 @@ export interface Entry extends Shot {
   /** `base` has the picture and coordinates; `full` also has what the AI saw. */
   uploaded?: 'base' | 'full';
   editPending?: boolean;
+  /** The album that has a copy of it, and what that copy says. */
+  shared?: Present;
 }
 
 export class Library extends EventEmitter<{ change: [] }> {
@@ -66,6 +68,7 @@ export class Library extends EventEmitter<{ change: [] }> {
   resetSync() {
     for (const e of this.all()) {
       e.uploaded = undefined;
+      e.shared = undefined;
       e.editPending = e.editedAt !== undefined;
     }
     this.file.data.lastPull = 0;
