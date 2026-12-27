@@ -1,0 +1,105 @@
+{
+  "name": "minelens-desktop",
+  "productName": "MineLens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Guarda y entiende tus capturas de Minecraft",
+  "author": "MineLens",
+  "main": "dist/main.js",
+  "dependencies": {
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
+  },
+  "homepage": "https://minelens-f3d7d.web.app",
+  "scripts": {
+    "build": "node scripts/fetch-engine.mjs && node scripts/build.mjs",
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "build": {
+    "appId": "app.minelens.desktop",
+    "productName": "MineLens",
+    "artifactName": "MineLens-${os}.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "package.json",
+      "!**/node_modules/**/*.{md,map,d.ts}"
+    ],
+    "asarUnpack": [
+      "**/node_modules/sharp/**",
+      "**/node_modules/@img/**"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/llama",
+        "to": "llama"
+      }
+    ],
+    "icon": "../ui/public/icon-1024.png",
+    "electronLanguages": [
+      "es",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.utilities",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSDocumentsFolderUsageDescription": "MineLens busca aquí las capturas de CurseForge."
+      }
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Utility",
+      "maintainer": "MineLens",
+      "synopsis": "Guarda y entiende tus capturas de Minecraft",
+      "executableName": "minelens",
+      "syncDesktopName": true
+    }
+  },
+  "desktopName": "minelens.desktop"
+}

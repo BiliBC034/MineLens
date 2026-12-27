@@ -1,0 +1,24 @@
+{
+  "name": "minelens",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "check": "tsc -p apps/desktop && npm run check -w apps/ui",
+    "test": "node --test \"packages/*/test/*.test.ts\" \"apps/desktop/test/*.test.ts\"",
+    "test:rules": "firebase emulators:exec --only firestore,auth --project demo-minelens \"node --test --test-concurrency=1 test/rules.test.mjs test/sync.test.mjs\"",
+    "build:web": "npm run build -w apps/ui",
+    "build:desktop": "npm run build:web && npm run build -w apps/desktop",
+    "desktop": "npm run build:desktop && npm start -w apps/desktop",
+    "dist": "npm run build:desktop && npm run dist -w apps/desktop"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@types/node": "^26.6.12",
+    "firebase": "^13.5.1",
+    "typescript": "^7.1.2"
+  }
+}

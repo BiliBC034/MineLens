@@ -1,0 +1,12 @@
+{
+  "appId": "app.minelens",
+  "appName": "MineLens",
+  "webDir": "../ui/dist",
+  "backgroundColor": "#17161a",
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": ["google.com"]
+    }
+  }
+}

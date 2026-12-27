@@ -1,0 +1,10 @@
+node_modules/
+dist/
+apps/desktop/release/
+vendor/
+.firebase/
+*.log
+*.keystore
+*.jks
+.env*
+.DS_Store

@@ -1,0 +1,119 @@
+import type { Shot, ShotEdit } from '@minelens/core';
+import { firebaseConfig } from '@minelens/core/firebase';
+import { Capacitor } from '@capacitor/core';
+import { initializeApp } from 'firebase/app';
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  connectAuthEmulator,
+  GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  signInWithCredential,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import {
+  type Bytes,
+  collection,
+  connectFirestoreEmulator,
+  doc,
+  getDoc,
+  initializeFirestore,
+  onSnapshot,
+  orderBy,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  query,
+  writeBatch,
+} from 'firebase/firestore';
+import type { Source } from './source.ts';
+
+const app = initializeApp(firebaseConfig);
+const native = Capacitor.isNativePlatform();
+
+export const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+  popupRedirectResolver: native ? undefined : browserPopupRedirectResolver,
+});
+
+// The cache keeps thumbnails on the device, so each one is only downloaded (and billed) once.
+const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+});
+
+if (import.meta.env.VITE_EMULATORS) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9098');
+  connectFirestoreEmulator(db, '127.0.0.1', 8089);
+}
+
+if (native) {
+  // Back closes what is open, and leaves the app when nothing is.
+  void import('@capacitor/app').then(({ App }) =>
+    App.addListener('backButton', ({ canGoBack }) => (canGoBack ? history.back() : App.minimizeApp())),
+  );
+}
+
+/** Signs in and returns Google's own token, which the desktop app needs to open its session. */
+export async function signInWithGoogle(): Promise<string | null> {
+  if (native) {
+    const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+    const { credential } = await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true });
+    if (!credential?.idToken) throw new Error('Google no ha devuelto la credencial.');
+    await signInWithCredential(auth, GoogleAuthProvider.credential(credential.idToken));
+    return credential.idToken;
+  }
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const result = await signInWithPopup(auth, provider);
+  return GoogleAuthProvider.credentialFromResult(result)?.idToken ?? null;
+}
+
+export async function leave() {
+  if (native) {
+    const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+    await FirebaseAuthentication.signOut();
+  }
+  await signOut(auth);
+}
+
+type CloudShot = Shot & { thumb?: Bytes };
+
+const toUrl = (bytes: Bytes) => URL.createObjectURL(new Blob([bytes.toUint8Array() as BlobPart], { type: 'image/webp' }));
+
+export function cloudSource(uid: string): Source {
+  const thumbs = new Map<string, string>();
+  const images = new Map<string, string>();
+  const shots = collection(db, 'users', uid, 'shots');
+
+  return {
+    subscribe(cb, onError) {
+      return onSnapshot(
+        query(shots, orderBy('takenAt', 'desc')),
+        (snap) => {
+          const list = snap.docs.map((d) => d.data() as CloudShot).filter((s) => !s.deleted);
+          for (const s of list) if (s.thumb && !thumbs.has(s.id)) thumbs.set(s.id, toUrl(s.thumb));
+          cb(list.map(({ thumb: _, ...s }) => s));
+        },
+        (e) => onError(e.message),
+      );
+    },
+    thumb: (s) => thumbs.get(s.id) ?? '',
+    async image(s) {
+      const cached = images.get(s.id);
+      if (cached) return cached;
+      const snap = await getDoc(doc(db, 'users', uid, 'images', s.id));
+      const data = snap.data()?.data as Bytes | undefined;
+      if (!data) throw new Error('La imagen no está en la nube.');
+      const url = toUrl(data);
+      images.set(s.id, url);
+      return url;
+    },
+    async edit(s: Shot, edit: ShotEdit) {
+      const batch = writeBatch(db);
+      batch.update(doc(shots, s.id), { ...edit, editedAt: Date.now() });
+      if (edit.deleted) batch.delete(doc(db, 'users', uid, 'images', s.id));
+      await batch.commit();
+    },
+  };
+}

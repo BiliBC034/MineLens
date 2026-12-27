@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "443627639695",
+    "project_id": "minelens-f3d7d",
+    "storage_bucket": "minelens-f3d7d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:443627639695:android:2d70a42f1351b4068531fa",
+        "android_client_info": {
+          "package_name": "app.minelens"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "443627639695-a4hfvfq9lqhodji28cu50k74ata01vsh.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.minelens",
+            "certificate_hash": "413e61c3600e13d8ea0680b671920360372676e4"
+          }
+        },
+        {
+          "client_id": "443627639695-lg4uas7dpe5pd4oh1d1ha5iqjmfke10k.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.minelens",
+            "certificate_hash": "3bad74e7bde63d3f1568bc369afc78e35efffad5"
+          }
+        },
+        {
+          "client_id": "443627639695-915cvo0vkh0ov7fp4r6pog2qot95hbhd.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBRfEZ3UxyOn4Lw1o9l-8JdH9LiUndr2xA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "443627639695-915cvo0vkh0ov7fp4r6pog2qot95hbhd.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
