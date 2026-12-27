@@ -32,6 +32,7 @@ declare global {
 
 let answer = $state.raw(canMeasure ? stored() : null);
 let tag: Tag | undefined;
+let page = '';
 
 export const analyticsAllowed = () => answer?.analytics === true;
 /** Nobody has answered yet, or it was too long ago. */
@@ -57,6 +58,8 @@ function start() {
   };
   tag('js', new Date());
   tag('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
+  // Before anything else, so that no event of Google's own carries the real address.
+  tag('set', where(page));
   tag('config', MEASUREMENT_ID, {
     send_page_view: false,
     allow_google_signals: false,
@@ -84,18 +87,20 @@ export function forgetCookies() {
   }
 }
 
-let page = '';
 /** A section was opened. Only its name is sent: addresses can carry invitations and links to pictures. */
 export function view(name: string) {
   page = name;
   // Untracked, so that accepting does not count the same visit twice.
   if (!untrack(analyticsAllowed)) return;
-  tag?.('event', 'page_view', { page_location: `${location.origin}/${name}`, page_title: name || 'MineLens', page_referrer: referrer() });
+  tag?.('set', where(name));
+  tag?.('event', 'page_view');
 }
 
 export function happened(event: string, details: Record<string, string> = {}) {
   if (analyticsAllowed()) tag?.('event', event, details);
 }
+
+const where = (name: string) => ({ page_location: `${location.origin}/${name}`, page_title: name || 'MineLens', page_referrer: referrer() });
 
 /** Which site somebody comes from, without the rest of the address. */
 function referrer() {

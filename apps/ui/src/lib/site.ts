@@ -7,7 +7,7 @@ import { Capacitor } from '@capacitor/core';
  */
 export const OWNER = { name: '', email: '' };
 /** The web stream of Google Analytics, like G-XXXXXXXXXX. */
-export const MEASUREMENT_ID = '';
+export const MEASUREMENT_ID = 'G-KHX14HZS04';
 
 /** While the domain's DNS goes through Cloudflare, it sees who visits, and the privacy policy has to say so. */
 export const BEHIND_CLOUDFLARE = true;
