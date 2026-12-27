@@ -31,7 +31,7 @@ La lógica está en `packages/core/src/share.ts`, la misma para el escritorio (R
 
 `packages/core/src/seed.ts` repite el cálculo con el que el juego decide en qué chunk puede empezar cada estructura, con los datos de la 26.4.1. Está comprobado contra cientos de estructuras de mundos reales de 1.20.1, 1.21.7, 26.1.2 y 26.4.1. También mira que el bioma la permita. Confirma lo que ya se ha visto, no predice qué hay. Las fortalezas (stronghold) siguen otra regla y no se comprueban.
 
-`packages/core/src/biomes.ts` hace lo mismo con los biomas y pinta el mapa. Comparado con unos 5000 puntos de mundos reales, acierta todos en 26.1.2 y el 99,9 % en 26.4.1. Funciona desde la 1.21.4. Las tablas salen del propio juego con `packages/core/scripts/generate-worldgen.mjs`.
+`packages/core/src/biomes.ts` hace lo mismo con los biomas y pinta el mapa. Preguntándole al propio código del juego por 13 500 puntos de tres seeds, coincide en el 99,97 %. Funciona desde la 1.21.4. Las tablas salen del propio juego (ver «Versiones nuevas de Minecraft»).
 
 ## El código
 
@@ -69,6 +69,18 @@ git tag v0.5.0 && git push origin v0.5.0
 En Windows y con AppImage, las apps instaladas se actualizan solas desde la release, salvo que se desactive en los ajustes. En Mac, `.deb` y Android avisan de que hay una versión nueva.
 
 El despliegue no usa claves guardadas: Google Cloud confía en la identidad de este repositorio (Workload Identity Federation), solo para `main` y las etiquetas `v*`. La clave que firma la app de Android está en los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD`.
+
+## Versiones nuevas de Minecraft
+
+Dos veces al día, `.github/workflows/minecraft.yml` mira si ha salido una versión. Si la hay:
+
+1. Descarga el juego y saca de él los biomas, dónde se generan las estructuras y los nombres en español y en inglés.
+2. Añade los mobs, minerales, biomas y estructuras que no estaban (`packages/core/src/new-content.ts`), con su nombre, sus colores y su icono.
+3. Le pregunta al código de esa versión qué bioma hay en miles de puntos y dónde pone cada estructura (`Truth.java`), y lo compara con nuestros cálculos.
+4. Si coincide, publica sola una versión nueva de la app. Si no, no publica nada.
+5. Abre un aviso (issue) con lo que queda para una persona: describir cómo es lo nuevo para que la IA lo reconozca, el nombre en español y el dibujo de las estructuras, y revisar F3 si el juego ha cambiado esa pantalla.
+
+Se puede lanzar a mano desde la pestaña Actions, o aquí con `node packages/core/scripts/minecraft/update.mjs` (necesita el Java de esa versión y `unzip`).
 
 ## Borrar tus datos
 

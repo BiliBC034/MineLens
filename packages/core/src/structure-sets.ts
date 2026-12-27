@@ -1,4 +1,4 @@
-// Made by scripts/generate-worldgen.mjs from the game's own data. Do not edit by hand.
+// Made by scripts/minecraft from the game's own data. Do not edit by hand.
 
 export interface StructureSet {
   spacing: number;

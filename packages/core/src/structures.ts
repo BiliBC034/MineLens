@@ -1,3 +1,5 @@
+import { NEW_STRUCTURES } from './new-content.ts';
+
 export type Lang = 'es' | 'en';
 export type Text = Record<Lang, string>;
 
@@ -6,14 +8,15 @@ export interface StructureInfo {
   dimension: 'overworld' | 'the_nether' | 'the_end' | 'any';
   /** First version that has it, when it is newer than the oldest one we care about. */
   since?: string;
-  /** What the model reads: how it looks, not what it is for. */
-  prompt: string;
+  /** What the model reads: how it looks, not what it is for. Without it the model is not asked about it. */
+  prompt?: string;
   /** 16×16 pixel art: `colour x y w h`, painted in order. */
   icon: string[];
 }
 
 /** Everything a shot can be filed under. Names follow the game's own ids where it has one. */
 export const STRUCTURES = {
+  ...NEW_STRUCTURES,
   village: {
     name: { es: 'Aldea', en: 'Village' },
     dimension: 'overworld',
@@ -188,7 +191,8 @@ const number = (version: string) => version.split('.').reduce((n, part, i) => n 
 /** The options worth asking about, given what is known: all of them when nothing is. */
 export function possibleStructures(dimension?: string, version?: string): StructureId[] {
   return (Object.keys(STRUCTURES) as StructureId[]).filter((id) => {
-    const { dimension: where, since }: StructureInfo = STRUCTURES[id];
+    const { dimension: where, since, prompt }: StructureInfo = STRUCTURES[id];
+    if (!prompt) return false;
     if (since && version && number(version) < number(since)) return false;
     return !dimension || where === 'any' || where === dimension || !['overworld', 'the_nether', 'the_end'].includes(dimension);
   });

@@ -286,7 +286,13 @@ const SKEW = 0.5 * (Math.sqrt(3) - 1);
 const UNSKEW = (3 - Math.sqrt(3)) / 6;
 const THRESHOLD = Math.fround(-0.9);
 
-function end(seed: bigint): BiomeMap {
+const float = Math.fround;
+/** The game does this one with short decimals, and far out they run out of digits. */
+const islandSize = (x: number, z: number) => (float(float(Math.abs(x) * 3439) + float(Math.abs(z) * 147)) % 13) + 9;
+
+function end(seed: bigint, version: string): BiomeMap {
+  // Until 26.3 the distance to the centre overflowed, which left rings without islands from 370,000 blocks on.
+  const overflows = number(version) < number('26.3');
   const random = new JavaRandom();
   random.setSeed(seed);
   for (let i = 0; i < 17292; i++) random.nextInt32();
@@ -321,7 +327,7 @@ function end(seed: bigint): BiomeMap {
       found = [];
       for (let x = bx * 16; x < bx * 16 + 16; x++) {
         for (let z = bz * 16; z < bz * 16 + 16; z++) {
-          if (x * x + z * z > 4096 && simplex(x, z) < THRESHOLD) found.push(x, z, ((Math.abs(x) * 3439 + Math.abs(z) * 147) % 13) + 9);
+          if (x * x + z * z > 4096 && simplex(x, z) < THRESHOLD) found.push(x, z, islandSize(x, z));
         }
       }
       if (blocks.size > 20_000) blocks.clear();
@@ -337,7 +343,8 @@ function end(seed: bigint): BiomeMap {
     const z = cz * 2 + 1;
     const hx = Math.trunc(x / 2);
     const hz = Math.trunc(z / 2);
-    let height = clamp(100 - Math.sqrt(x * x + z * z) * 8);
+    const centre = overflows ? float((Math.imul(x, x) + Math.imul(z, z)) | 0) : x * x + z * z;
+    let height = clamp(100 - Math.sqrt(centre) * 8);
     // An island reaches twelve cells around.
     for (let bx = (hx - 12) >> 4; bx <= (hx + 12) >> 4; bx++) {
       for (let bz = (hz - 12) >> 4; bz <= (hz + 12) >> 4; bz++) {
@@ -382,7 +389,7 @@ export function biomeMap(seed: bigint, dimension: string, version: string): Biom
         : dimension === 'the_nether'
           ? nether(seed, version)
           : dimension === 'the_end'
-            ? end(seed)
+            ? end(seed, version)
             : null;
     if (recent.size > 12) recent.clear();
     recent.set(key, map);

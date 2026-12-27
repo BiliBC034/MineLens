@@ -52,7 +52,8 @@ export function parseSeed(text: string): bigint | null {
   return BigInt(hash);
 }
 
-function passesFrequency(set: StructureSet, seed: bigint, x: number, z: number): boolean {
+/** Rare structures skip most of their places. */
+export function passesFrequency(set: StructureSet, seed: bigint, x: number, z: number): boolean {
   if (!set.frequency) return true;
   const r = new JavaRandom();
   if (set.reduction === 'legacy_type_1') {

@@ -14,5 +14,6 @@ export * from './shot.ts';
 export * from './sights.ts';
 export * from './structure-sets.ts';
 export * from './structures.ts';
+export * from './versions.ts';
 export * from './view.ts';
 export * from './world.ts';

@@ -1,3 +1,4 @@
+import { NEW_FINDS } from './new-content.ts';
 import type { Text } from './structures.ts';
 
 export type FindKind = 'spawner' | 'ore' | 'mob';
@@ -40,6 +41,8 @@ const end = find('mob', 'monster', 'the_end');
 
 /** Things worth writing down that are not a structure. A picture can have several. Ids and names are the game's own. */
 export const FINDS = {
+  ...NEW_FINDS,
+
   spawner: spawner('Generador de criaturas (spawner)', 'Monster spawner', '1f2b38 f08a24', 'monster spawner: a dark cage block of thin bars with a flame or a tiny mob spinning inside'),
   trial_spawner: spawner('Generador de desafío', 'Trial spawner', '3c4650 e8862e'),
 

@@ -1,7 +1,9 @@
+import { NEW_BIOMES } from './new-content.ts';
 import type { Lang } from './structures.ts';
 
 /** Colour on the map, and name in Spanish and in English. */
 const BIOMES: Record<string, [colour: string, es: string, en: string]> = {
+  ...NEW_BIOMES,
   // Water
   ocean: ['2c5f96', 'Océano', 'Ocean'],
   deep_ocean: ['214a7a', 'Océano profundo', 'Deep ocean'],

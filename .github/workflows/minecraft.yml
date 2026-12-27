@@ -1,0 +1,88 @@
+name: Minecraft
+
+# Follows Minecraft: when a new version comes out, it reads the game's own data, checks our arithmetic against it, and
+# publishes a new version of the app. What it cannot do by itself, or cannot confirm, it leaves in an issue.
+on:
+  schedule:
+    - cron: '23 5,17 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versión de Minecraft (vacío, la última)
+        required: false
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: minecraft
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPORT: ${{ runner.temp }}/report.md
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Is there a new version?
+        id: check
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node packages/core/scripts/minecraft/check.mjs
+      # GitHub turns off timers in repositories where nothing happens for 60 days.
+      - name: Stay awake
+        run: gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/minecraft.yml/enable"
+
+      - if: steps.check.outputs.new == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ steps.check.outputs.java }}
+      - if: steps.check.outputs.new == 'true'
+        run: npm ci
+      - name: Read the game and compare
+        if: steps.check.outputs.new == 'true'
+        id: update
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: node packages/core/scripts/minecraft/update.mjs "$VERSION"
+      - if: steps.update.outputs.publish == 'true'
+        run: npm run check && npm test
+
+      - name: Publish a new version of the app
+        if: steps.update.outputs.publish == 'true'
+        env:
+          MINECRAFT: ${{ steps.check.outputs.version }}
+        run: |
+          if git diff --quiet; then echo 'No ha cambiado nada.'; exit 0; fi
+          npm version patch --no-git-tag-version --workspaces --include-workspace-root=false > /dev/null
+          tag="v$(node -p "require('./apps/desktop/package.json').version")"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add packages apps package-lock.json
+          git commit -m "Minecraft $MINECRAFT"
+          git tag "$tag"
+          git push origin main "$tag"
+          gh workflow run web.yml --ref main
+          gh workflow run apps.yml --ref "$tag"
+
+      - name: Tell what is left for a person
+        if: always() && steps.check.outputs.new == 'true' && (failure() || steps.update.outputs.attention == 'true')
+        env:
+          TITLE: Minecraft ${{ steps.check.outputs.version }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -s "$REPORT" ] || echo 'El robot no ha podido terminar, y no se ha publicado nada.' > "$REPORT"
+          printf '\n[Ver qué ha hecho el robot](%s)\n' "$RUN" >> "$REPORT"
+          if [ -z "$(gh issue list --state all --search "\"$TITLE\" in:title" --json title -q ".[] | select(.title == \"$TITLE\") | .title")" ]; then
+            gh issue create --title "$TITLE" --body-file "$REPORT"
+          fi

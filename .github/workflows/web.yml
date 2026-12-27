@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The robot that follows Minecraft starts it by hand: what it pushes does not start anything by itself.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -38,7 +40,7 @@ jobs:
           path: apps/ui/dist
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10

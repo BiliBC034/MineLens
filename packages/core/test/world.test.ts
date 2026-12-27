@@ -231,7 +231,7 @@ test('small things that would be annoying to get wrong', () => {
   for (const d of ['overworld', 'the_nether', 'the_end']) for (const b of biomeMap(1n, d, '26.4.1')!.names) assert.notEqual(biomeName(b, 'es'), b);
   // One letter per option, and the model mixes up capitals and small letters.
   for (const group of ['block', 'ore', 'land', 'water', 'people', 'monster'] as const) for (const d of ['overworld', 'the_nether', 'the_end', undefined]) assert.ok(possibleFinds(group, d).length <= 25, group);
-  assert.equal(Object.values(FINDS).filter((f) => f.kind === 'mob').length, 89);
+  assert.ok(Object.values(FINDS).filter((f) => f.kind === 'mob').length >= 89);
   for (const id of [...Object.keys(STRUCTURES), ...Object.keys(FINDS)]) assert.match(sightSvg(id as SightId), /^<svg.*<rect.*<\/svg>$/);
   for (const [id, s] of Object.entries(STRUCTURES)) assert.ok(s.name.es && s.name.en && s.icon.length > 5, id);
 });

@@ -1,6 +1,7 @@
 import { biomeMap } from './biomes.ts';
 import { type BiomeAt, parseSeed } from './seed.ts';
 import type { Shot } from './shot.ts';
+import { VERSIONS } from './versions.ts';
 
 export interface World {
   id: string;
@@ -14,9 +15,6 @@ export interface World {
   album?: string;
   editedAt: number;
 }
-
-/** Versions whose structures and biomes have been checked against real worlds or the game's own tables. Newest first. */
-export const VERSIONS = ['26.4.1', '26.3', '26.2', '26.1.2', '1.21.11'];
 
 /** Reads the biome of any block of a world, as long as its seed and version allow it. */
 export function biomesOf(world: World | undefined, dimension: string | undefined, gameVersion?: string): BiomeAt | undefined {

@@ -1,13 +1,9 @@
 // Turns what the game's own data generator writes into the small tables that biomes.ts and seed.ts read.
-//
-//   java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --server --output out   (for each version)
-//   node packages/core/scripts/generate-worldgen.mjs 26.3=out-26.4.1 1.21=out-26.1.2
-//
-// Each table is named after the first version it is right for, newest first. Structures come from the newest.
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+const SRC = path.join(import.meta.dirname, '../../src');
 const AXES = ['temperature', 'humidity', 'continentalness', 'erosion', 'weirdness'];
 const range = (v) => (Array.isArray(v) ? v : [v, v]);
 
@@ -56,17 +52,11 @@ const hash = (name) => {
   return `[0x${h.slice(0, 16)}n, 0x${h.slice(16)}n]`;
 };
 
-const versions = Object.fromEntries(
-  process.argv.slice(2).map((arg) => {
-    const [version, dir] = arg.split('=');
-    return [version, { overworld: overworld(dir), nether: nether(dir) }];
-  }),
-);
-const noises = ['temperature', 'vegetation', 'continentalness', 'erosion', 'ridge', 'offset'];
-const octaves = Array.from({ length: 12 }, (_, i) => i - 11);
-writeFileSync(
-  path.join(import.meta.dirname, '../src/biome-tables.ts'),
-  `// Made by scripts/generate-worldgen.mjs from the game's own reports. Do not edit by hand.
+const NOISES = ['temperature', 'vegetation', 'continentalness', 'erosion', 'ridge', 'offset'];
+const OCTAVES = Array.from({ length: 12 }, (_, i) => i - 11);
+
+const biomeTables = (versions) =>
+  `// Made by scripts/minecraft from the game's own reports. Do not edit by hand.
 
 export interface BiomeTable {
   overworld: {
@@ -85,14 +75,24 @@ export const BIOME_TABLES: Record<string, BiomeTable> = ${JSON.stringify(version
 
 /** MD5 of the names the game seeds its noises with. */
 export const NOISE_HASHES: Record<string, [bigint, bigint]> = {
-${[...noises.map((n) => [n, hash(`minecraft:${n}`)]), ...octaves.map((o) => [`octave_${o}`, hash(`octave_${o}`)])].map(([k, v]) => `  '${k}': ${v},`).join('\n')}
+${[...NOISES.map((n) => [n, hash(`minecraft:${n}`)]), ...OCTAVES.map((o) => [`octave_${o}`, hash(`octave_${o}`)])].map(([k, v]) => `  '${k}': ${v},`).join('\n')}
 };
-`,
-);
+`;
+
+/**
+ * Adds a version's biomes to the known tables, unless they are the same as the newest. Each table is named after the
+ * first version it is right for. Returns whether there is a new one.
+ */
+export function writeBiomes(version, out, known) {
+  const table = { overworld: overworld(out), nether: nether(out) };
+  const changed = JSON.stringify(table) !== JSON.stringify(Object.values(known)[0]);
+  writeFileSync(path.join(SRC, 'biome-tables.ts'), biomeTables(changed ? { [version]: table, ...known } : known));
+  return changed;
+}
 
 // Structures: our name, the game's set, and which of its has_structure tags say where it may start. No tags means that
 // the biome seen from above does not decide it.
-const STRUCTURES = {
+export const STRUCTURE_TAGS = {
   abandoned_camp: ['abandoned_camp', /^abandoned_camp_/],
   ancient_city: ['ancient_cities'],
   buried_treasure: ['buried_treasures', /^buried_treasure$/],
@@ -115,30 +115,23 @@ const STRUCTURES = {
   village: ['villages', /^village_/],
   mansion: ['woodland_mansions', /^woodland_mansion$/],
 };
-const newest = path.join(process.argv[2].split('=')[1], 'data/minecraft');
-const json = (file) => JSON.parse(readFileSync(path.join(newest, `${file}.json`), 'utf8'));
-const tag = (name) =>
-  json(`tags/worldgen/biome/${name}`).values.flatMap((v) => {
-    const id = typeof v === 'string' ? v : v.id;
-    return id.startsWith('#') ? tag(id.replace('#minecraft:', '')) : [id.replace('minecraft:', '')];
-  });
-const tags = readdirSync(path.join(newest, 'tags/worldgen/biome/has_structure')).map((f) => f.replace('.json', ''));
 
-const lines = Object.entries(STRUCTURES).map(([id, [set, where]]) => {
-  const p = json(`worldgen/structure_set/${set}`).placement;
-  const fields = [
-    `spacing: ${p.spacing}`,
-    `separation: ${p.separation}`,
-    `salt: ${p.salt}`,
-    p.spread_type === 'triangular' && 'triangular: true',
-    p.frequency && `frequency: ${p.frequency}, reduction: '${p.frequency_reduction_method}'`,
-    where && `biomes: [${[...new Set(tags.filter((t) => where.test(t)).flatMap((t) => tag(`has_structure/${t}`)))].sort().map((b) => `'${b}'`).join(', ')}]`,
-  ];
-  return `  ${id}: { ${fields.filter(Boolean).join(', ')} },`;
-});
-writeFileSync(
-  path.join(import.meta.dirname, '../src/structure-sets.ts'),
-  `// Made by scripts/generate-worldgen.mjs from the game's own data. Do not edit by hand.
+/** Reads the data pack inside the generator's output. */
+export function dataOf(out) {
+  const root = path.join(out, 'data/minecraft');
+  const json = (file) => JSON.parse(readFileSync(path.join(root, `${file}.json`), 'utf8'));
+  const list = (dir) => readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.json')).map((f) => f.replace('.json', '')).sort();
+  /** The biomes in a tag, those of the tags inside it included. */
+  const tag = (name) =>
+    json(`tags/worldgen/biome/${name}`).values.flatMap((v) => {
+      const id = typeof v === 'string' ? v : v.id;
+      return id.startsWith('#') ? tag(id.replace('#minecraft:', '')) : [id.replace('minecraft:', '')];
+    });
+  return { json, list, tag };
+}
+
+const structureSets = (lines) =>
+  `// Made by scripts/minecraft from the game's own data. Do not edit by hand.
 
 export interface StructureSet {
   spacing: number;
@@ -155,5 +148,29 @@ export interface StructureSet {
 export const STRUCTURE_SETS: Record<string, StructureSet> = {
 ${lines.join('\n')}
 };
-`,
-);
+`;
+
+/** `added` are the structures that only the robot knows so far: id, the game's set and the biomes it may start in. */
+export function writeStructures(out, added) {
+  const { json, list, tag } = dataOf(out);
+  const tags = list('tags/worldgen/biome/has_structure');
+  const known = Object.entries(STRUCTURE_TAGS).map(([id, [set, where]]) => ({
+    id,
+    set,
+    biomes: where && tags.filter((t) => where.test(t)).flatMap((t) => tag(`has_structure/${t}`)),
+  }));
+  const lines = [...known, ...added].flatMap(({ id, set, biomes }) => {
+    const p = json(`worldgen/structure_set/${set}`).placement;
+    if (!/random_spread/.test(p.type)) return [];
+    const fields = [
+      `spacing: ${p.spacing}`,
+      `separation: ${p.separation}`,
+      `salt: ${p.salt}`,
+      p.spread_type === 'triangular' && 'triangular: true',
+      p.frequency && `frequency: ${p.frequency}, reduction: '${p.frequency_reduction_method}'`,
+      biomes && `biomes: [${[...new Set(biomes)].sort().map((b) => `'${b}'`).join(', ')}]`,
+    ];
+    return [`  ${id}: { ${fields.filter(Boolean).join(', ')} },`];
+  });
+  writeFileSync(path.join(SRC, 'structure-sets.ts'), structureSets(lines));
+}
