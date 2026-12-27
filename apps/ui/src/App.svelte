@@ -3,20 +3,26 @@
   import { MODEL_NAMES, decisionLabel, dimensionOf, findPlaces, hasCoords, worldIdOf } from '@minelens/core';
   import { Capacitor } from '@capacitor/core';
   import type { User } from 'firebase/auth';
+  import { SvelteSet } from 'svelte/reactivity';
   import Connect from './Connect.svelte';
+  import CookieBanner from './CookieBanner.svelte';
   import Detail from './Detail.svelte';
   import Gallery from './Gallery.svelte';
   import Glyph from './Glyph.svelte';
   import Join from './Join.svelte';
   import Landing from './Landing.svelte';
+  import Legal from './Legal.svelte';
   import MapView from './MapView.svelte';
   import PublicPicture from './PublicPicture.svelte';
+  import SelectionBar from './SelectionBar.svelte';
   import Settings from './Settings.svelte';
   import SignIn from './SignIn.svelte';
   import Structures from './Structures.svelte';
   import Worlds from './Worlds.svelte';
   import { dimensionName, gigabytes, plain, searchText } from './lib/format.ts';
+  import { view as measure } from './lib/analytics.svelte.ts';
   import { getLang, setLang, t } from './lib/i18n.svelte.ts';
+  import { legalPage } from './lib/site.ts';
   import { type Source, bridge, desktopSource } from './lib/source.ts';
 
   type View = 'captures' | 'structures' | 'map' | 'worlds' | 'settings';
@@ -24,6 +30,7 @@
 
   const [route, query] = location.hash.split('?');
   const connecting = route === '#/conectar';
+  const legal = legalPage();
   const code = new URLSearchParams(query).get('c') ?? '';
   /** An invitation waits here until the person has signed in. */
   let joining = $state(route === '#/unirse');
@@ -85,6 +92,12 @@
   });
   $effect(() => main?.scrollTo(0, scrolled[view] ?? 0));
 
+  // Which section is open, and nothing else. Not while a computer is being connected.
+  $effect(() => {
+    if (connecting || user === undefined) return;
+    measure(legal ?? (route === '#/captura' ? 'captura' : source ? `app/${view}` : ''));
+  });
+
   const byId = $derived(new Map(worlds.map((w) => [w.id, w])));
   const all = $derived(shots ?? []);
   const inWorld = $derived(all.filter((s) => !world || (worldIdOf(s) ?? '-') === world));
@@ -108,6 +121,31 @@
   const dimensions = $derived(unique(all.map(dimensionOf)));
   const scenes = $derived(unique(all.map((s) => s.tags?.scene?.value)));
   const filtered = $derived(Boolean(text || dimension || scene || only || world));
+
+  // Choosing several, to change them all at once. Only one's own can be changed.
+  let selecting = $state(false);
+  const picked = new SvelteSet<string>();
+  let lastPicked = '';
+  const mine = $derived(found.filter((s) => !s.by));
+  const chosen = $derived(selecting ? all.filter((s) => picked.has(s.id) && !s.by) : []);
+
+  function pick(id: string, range: boolean) {
+    if (!selecting) stopSelecting();
+    selecting = true;
+    const [a, b] = [lastPicked, id].map((x) => mine.findIndex((s) => s.id === x));
+    if (range && a >= 0) for (const s of mine.slice(Math.min(a, b), Math.max(a, b) + 1)) picked.add(s.id);
+    else if (picked.has(id)) picked.delete(id);
+    else picked.add(id);
+    lastPicked = id;
+  }
+  function stopSelecting() {
+    selecting = false;
+    picked.clear();
+    lastPicked = '';
+  }
+  $effect(() => {
+    if (view !== 'captures') stopSelecting();
+  });
 
   // The arrows walk through whatever list the picture was opened from.
   const list = $derived(view === 'captures' ? found : inWorld);
@@ -151,9 +189,12 @@
 </script>
 
 <!-- Links to other parts of the page only work from the start. -->
-<svelte:window onpopstate={() => (openId = null)} onhashchange={() => location.hash.startsWith('#/') && location.reload()} />
+<svelte:window onpopstate={() => (openId = null)} onhashchange={() => location.hash.startsWith('#/') && location.reload()} onkeydown={(e) => e.key === 'Escape' && !openId && !e.defaultPrevented && stopSelecting()} />
 
-{#if connecting && !bridge}
+{#if !connecting}<CookieBanner />{/if}
+{#if legal}
+  <Legal page={legal} />
+{:else if connecting && !bridge}
   <Connect />
 {:else if route === '#/captura' && !bridge}
   <PublicPicture {code} />
@@ -213,6 +254,7 @@
             <option value="theirs">{t('onlyTheirs')}</option>
           {/if}
         </select>
+        <button class="btn several" type="button" aria-pressed={selecting} onclick={() => (selecting ? stopSelecting() : (selecting = true))}>{t('select')}</button>
       </form>
     {/if}
 
@@ -249,9 +291,13 @@
           <button class="btn" onclick={clear}>{t('clearFilters')}</button>
         </section>
       {:else}
-        <Gallery shots={found} {source} total={filtered ? all.length : null} onopen={show} />
+        <Gallery shots={found} {source} total={filtered ? all.length : null} picked={selecting ? picked : null} onopen={show} onpick={pick} />
       {/if}
     </main>
+
+    {#if selecting}
+      <SelectionBar shots={chosen} {worlds} {source} everything={mine.length} onall={() => mine.forEach((s) => picked.add(s.id))} onclear={stopSelecting} />
+    {/if}
   </div>
 
   {#if joining}
@@ -284,7 +330,7 @@
 <style>
   .shell {
     display: grid;
-    grid-template-rows: auto auto 1fr;
+    grid-template-rows: auto auto 1fr auto;
     height: 100%;
   }
   header {
@@ -433,7 +479,13 @@
       overflow-x: auto;
     }
     .search {
-      flex: 0 0 13rem;
+      flex: 0 0 11rem;
+      order: -2;
+    }
+    /* In sight without having to scroll the row. */
+    .several {
+      flex: none;
+      order: -1;
     }
     .filters select {
       flex: none;

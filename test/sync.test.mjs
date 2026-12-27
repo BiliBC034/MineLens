@@ -68,7 +68,9 @@ test('deleting removes the picture and leaves a mark for the other computers', a
   const pc = new Cloud(ana);
   await pc.pushEdit(shot.id, { deleted: true, editedAt: 200 });
   const [edit] = await pc.editsSince(170);
-  assert.equal(edit.deleted, true);
+  assert.deepEqual(edit, { id: shot.id, deleted: true, editedAt: 200 });
+  const res = await fetch(`https://firestore.googleapis.com/v1/projects/minelens-f3d7d/databases/(default)/documents/users/${ana.uid}/shots/${shot.id}`, { headers: { authorization: 'Bearer owner' } });
+  assert.ok(!/portal|-12|thumb/.test(JSON.stringify((await res.json()).fields)));
 });
 
 /** Somebody's computer, without a window: a library, its worlds, and the albums they are in. */

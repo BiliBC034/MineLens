@@ -17,6 +17,7 @@
     choices,
     value = '',
     placeholder = '',
+    up = false,
     icon,
     onpick,
   }: {
@@ -25,6 +26,8 @@
     /** The chosen one. Leave it out to pick several, one after another. */
     value?: string;
     placeholder?: string;
+    /** Where the list opens, for boxes at the bottom of the screen. */
+    up?: boolean;
     icon?: Snippet<[string]>;
     onpick: (value: string) => void;
   } = $props();
@@ -103,7 +106,7 @@
     {onkeydown}
   />
   {#if open}
-    <ul id="{id}-list" role="listbox" bind:this={list}>
+    <ul id="{id}-list" role="listbox" class={{ up }} bind:this={list}>
       {#each shown as c, i (c.value)}
         <!-- The keyboard is handled by the text box, which never loses the focus. -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -146,6 +149,9 @@
     background: var(--panel);
     border: 1px solid var(--edge);
     box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+  }
+  ul.up {
+    inset: auto 0 calc(100% + 2px);
   }
   li {
     display: flex;

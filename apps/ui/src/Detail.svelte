@@ -29,6 +29,7 @@
   import Combo from './Combo.svelte';
   import SharePicture from './SharePicture.svelte';
   import SightIcon from './SightIcon.svelte';
+  import WorldPicker from './WorldPicker.svelte';
   import { biomeChoices, findChoices, structureChoices } from './lib/choices.ts';
   import { biomesIn, coordsText, dayText, dimensionName, timeText } from './lib/format.ts';
   import { getLang, t, tx } from './lib/i18n.svelte.ts';
@@ -76,7 +77,7 @@
   const structure = $derived(structureOf(shot));
   const worldId = $derived(worldIdOf(shot));
   const world = $derived(worlds.find((w) => w.id === worldId));
-  const seed = $derived(structure && hasCoords(shot) ? checkSeed(structure, world, dimension, shot.x, shot.z) : undefined);
+  const seed = $derived(structure && hasCoords(shot) ? checkSeed(structure, world, dimension, shot.x, shot.z, shot.gameVersion) : undefined);
   const chunkbase = $derived(world && chunkbaseUrl(world, dimension, shot.x, shot.z));
   const biome = $derived(biomeOf(shot, world));
   const around = $derived(biomesIn(shot, world).filter((b) => b !== biome));
@@ -142,15 +143,6 @@
     const [x, y, z] = [typed.x, typed.y, typed.z].map(Number);
     await edit({ x, y, z, dimension: typed.dimension });
     placing = false;
-  }
-
-  async function chooseWorld(value: string) {
-    if (value !== '+') return edit({ worldId: value });
-    const name = prompt(t('worldName'))?.trim();
-    if (!name) return;
-    const id = crypto.randomUUID();
-    await source.saveWorld({ id, name, editedAt: Date.now() });
-    await edit({ worldId: id });
   }
 
   async function copy(text: string) {
@@ -313,11 +305,7 @@
         {/if}
 
         <label for="world">{t('world')}</label>
-        <select id="world" value={worldId ?? ''} onchange={(e) => chooseWorld(e.currentTarget.value)}>
-          <option value="">{t('noWorld')}</option>
-          {#each worlds as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
-          <option value="+">{t('newWorld')}</option>
-        </select>
+        <WorldPicker id="world" {worlds} {source} value={worldId ?? ''} onpick={(id) => edit({ worldId: id })} />
         {#if chunkbase}
           <p class="small"><a href={chunkbase} target="_blank" rel="noopener">{t('openChunkbase')}</a></p>
         {/if}
@@ -497,9 +485,6 @@
   }
   .fields label:not(:first-child) {
     margin-top: 0.75rem;
-  }
-  .fields select {
-    width: 100%;
   }
   .pick {
     display: flex;

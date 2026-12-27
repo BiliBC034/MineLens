@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://minelens-f3d7d.web.app/</loc>
+    <loc>https://minelens.bilibc.me/</loc>
+  </url>
+  <url>
+    <loc>https://minelens.bilibc.me/privacidad</loc>
+  </url>
+  <url>
+    <loc>https://minelens.bilibc.me/cookies</loc>
+  </url>
+  <url>
+    <loc>https://minelens.bilibc.me/terminos</loc>
   </url>
 </urlset>

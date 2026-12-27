@@ -48,6 +48,13 @@ const F3_RIGHT = [
   'minecraft:overworld FC: 0',
 ];
 
+test('reads the darker grey that F3 had until 26.1, on the left', () => {
+  const lines = ['Minecraft 1.20.1 (1.20.1/vanilla)', 'minecraft:overworld FC: 0', 'XYZ: 123.456 / 70.12345 / -654.321', 'Facing: north (Towards negative Z) (-155.5 / 19.9)', 'Biome: minecraft:warm_ocean'];
+  assert.deepEqual(readF3(render(lines, 2, 0xdd, false)), {
+    x: 123.456, y: 70.12345, z: -654.321, facing: 'north', yaw: -155.5, pitch: 19.9, dimension: 'overworld', biome: 'warm_ocean', gameVersion: '1.20.1',
+  });
+});
+
 for (const scale of [1, 2, 3, 4, 5]) {
   test(`reads F3 at GUI scale ${scale}`, () => {
     assert.deepEqual(readF3(render(F3_RIGHT, scale)), {

@@ -18,7 +18,7 @@ const ANALYSIS = 2;
 /** The same for ores, mobs and spawners, which are asked for apart because it takes longer. */
 const SEARCH = 1;
 /** The same for reading the F3 screen and the game's logs. */
-const READER = 3;
+const READER = 4;
 
 export interface PipelineOptions {
   library: Library;
@@ -198,7 +198,9 @@ export class Pipeline {
       // Coordinates it already had may have been corrected by hand since.
       const found = { ...(world && { world: world.name }), ...(e.x === undefined ? f3 : f3 && { yaw: f3.yaw, pitch: f3.pitch, target: f3.target }) };
       const news = Object.keys(found).length > 0 && e.uploaded;
-      this.o.library.patch(e.id, { ...found, reader: READER, ...(news && { uploaded: 'base' }) });
+      // Knowing the dimension and the place, the model gets better questions.
+      const again = e.x === undefined && f3 && { analysis: undefined, searched: undefined };
+      this.o.library.patch(e.id, { ...found, ...again, reader: READER, ...(news && { uploaded: 'base' }) });
     }
   }
 

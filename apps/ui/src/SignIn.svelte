@@ -1,6 +1,7 @@
 <script lang="ts">
   import { STRUCTURES, type StructureId } from '@minelens/core';
   import LangSwitch from './LangSwitch.svelte';
+  import LegalLinks from './LegalLinks.svelte';
   import SightIcon from './SightIcon.svelte';
   import { t } from './lib/i18n.svelte.ts';
 
@@ -45,7 +46,8 @@
       {t(busy ? 'signInBusy' : 'signInGoogle')}
     </button>
     {#if error}<p class="bad" role="alert">{error}</p>{/if}
-    <p class="dim small">{t('signInPrivacy')}</p>
+    <p class="dim small">{t('signInTerms')} {t('signInPrivacy')}</p>
+    <div class="small"><LegalLinks /></div>
     {#if full}<LangSwitch />{/if}
   </div>
 </div>

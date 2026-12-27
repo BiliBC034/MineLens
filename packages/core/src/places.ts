@@ -30,10 +30,11 @@ export function checkSeed(
   dimension: string | undefined,
   x: number,
   z: number,
+  gameVersion?: string,
 ): SeedMatch | null | undefined {
   const seed = parseSeed(world?.seed ?? '');
   if (seed === null || !STRUCTURE_SETS[structure]) return undefined;
-  return nearestCandidate(structure, seed, x, z, { biomeAt: biomesOf(world, dimension) });
+  return nearestCandidate(structure, seed, x, z, { biomeAt: biomesOf(world, dimension, gameVersion) });
 }
 
 /** The structures, ores, mobs and spawners somebody has actually photographed, one entry per real place. */
@@ -50,7 +51,7 @@ export function findPlaces(shots: Shot[], worlds: World[]): Place[] {
         places.push({ id, what, worldId, dimension, shots: [s] });
         continue;
       }
-      const seed = checkSeed(what, worldId ? byId.get(worldId) : undefined, dimension, s.x, s.z);
+      const seed = checkSeed(what, worldId ? byId.get(worldId) : undefined, dimension, s.x, s.z, s.gameVersion);
       const x = seed?.x ?? s.x;
       const z = seed?.z ?? s.z;
       const reach = isStructure(what) ? SAME_PLACE : SAME_SPOT;

@@ -3,6 +3,8 @@
   import { onMount } from 'svelte';
   import Glyph from './Glyph.svelte';
   import LangSwitch from './LangSwitch.svelte';
+  import LegalLinks from './LegalLinks.svelte';
+  import { happened } from './lib/analytics.svelte.ts';
   import SignIn from './SignIn.svelte';
   import SightIcon from './SightIcon.svelte';
   import { t, tx } from './lib/i18n.svelte.ts';
@@ -93,7 +95,7 @@
       <p>{t('heroText')}</p>
       <div class="row">
         {#if mine}
-          <a class="btn main big" href="{DOWNLOADS}/{mine.file}"><Glyph name="down" />{t('heroGet', { os: mine.name.replace(/ \(.*/, '') })}</a>
+          <a class="btn main big" href="{DOWNLOADS}/{mine.file}" onclick={() => happened('download', { app: mine.file })}><Glyph name="down" />{t('heroGet', { os: mine.name.replace(/ \(.*/, '') })}</a>
           <a class="btn big" href="#download">{t('heroOthers')}</a>
         {:else}
           <button class="btn main big" onclick={() => signing?.showModal()}>{t('signInGoogle')}</button>
@@ -181,7 +183,7 @@
       {#each FILES as f (f.file)}
         <li class={{ mine: f === mine }}>
           <span>{f.name}</span>
-          <a class={['btn', { main: f === mine }]} href="{DOWNLOADS}/{f.file}" aria-label="{t('download')}: {f.name}">
+          <a class={['btn', { main: f === mine }]} href="{DOWNLOADS}/{f.file}" onclick={() => happened('download', { app: f.file })} aria-label="{t('download')}: {f.name}">
             <Glyph name="down" />{t('download')}
           </a>
         </li>
@@ -199,6 +201,7 @@
   </section>
 
   <footer>
+    <LegalLinks />
     <a href={REPO}>{t('sourceCode')}</a>
     <p class="dim small">{t('disclaimer')}</p>
   </footer>

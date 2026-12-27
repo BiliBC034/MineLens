@@ -12,6 +12,8 @@ export interface Source extends Sharing {
   /** The large picture. Reject means it is not available. */
   image(shot: Shot): Promise<string>;
   edit(shot: Shot, edit: ShotEdit): Promise<void>;
+  /** Many pictures at once. */
+  editAll(edits: [Shot, ShotEdit][]): Promise<void>;
   saveWorld(world: World): Promise<void>;
 }
 
@@ -35,6 +37,9 @@ export function desktopSource(b: Bridge): Source {
     thumb: (s) => `shot://thumb/${s.id}`,
     image: async (s) => `shot://full/${s.id}`,
     edit: (s, edit) => b.edit(s.id, edit),
+    editAll: async (edits) => {
+      for (const [s, edit] of edits) await b.edit(s.id, edit);
+    },
     saveWorld: (w) => b.saveWorld(w),
     shareWorld: (w, nickname) => b.shareWorld(w, nickname),
     invitation: (code) => b.invitation(code),

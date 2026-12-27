@@ -18,6 +18,7 @@ import {
   leaveEverything,
   ownId,
   putWrites,
+  removed,
   sharing,
 } from '@minelens/core';
 import { firebaseConfig } from '@minelens/core/firebase';
@@ -60,6 +61,7 @@ import {
 } from 'firebase/firestore';
 import { FORGET } from './forget.ts';
 import type { Source } from './source.ts';
+import { Zip } from './zip.ts';
 
 const app = initializeApp(firebaseConfig);
 const native = Capacitor.isNativePlatform();
@@ -123,6 +125,30 @@ export async function forget() {
   await leave();
   localStorage.setItem(FORGET, '1');
   location.reload();
+}
+
+/** Everything we keep about somebody, in a file that is theirs to take elsewhere. `onProgress` goes from 0 to 1. */
+export async function takeout(onProgress: (done: number) => void): Promise<Blob> {
+  const user = auth.currentUser!;
+  const all = async <T>(path: string) => (await getDocs(collection(db, path))).docs.map((d) => d.data() as T);
+  const shots = (await all<CloudShot>(`users/${user.uid}/shots`)).filter((s) => !s.deleted);
+  const worlds = (await all<World>(`users/${user.uid}/worlds`)).filter((w) => !w.deleted);
+  const albums = (await Promise.all(worlds.map((w) => w.album && read<Album>(`albums/${w.album}`)))).filter((a) => a);
+  const { displayName, email, photoURL, metadata } = user;
+  const zip = new Zip();
+  const about = {
+    account: { name: displayName, email, photo: photoURL, created: metadata.creationTime, lastSignIn: metadata.lastSignInTime },
+    worlds,
+    albums,
+    screenshots: shots.map(({ thumb: _, ...s }) => ({ ...s, image: `images/${s.id}.webp` })),
+  };
+  zip.add('minelens.json', new TextEncoder().encode(JSON.stringify(about, null, 2)));
+  for (const [i, s] of shots.entries()) {
+    const image = await read<{ data?: Bytes }>(`users/${user.uid}/images/${s.id}`);
+    if (image?.data) zip.add(`images/${s.id}.webp`, image.data.toUint8Array());
+    onProgress((i + 1) / shots.length);
+  }
+  return zip.finish();
 }
 
 /** Every picture and world in the cloud, then the account itself, then what this device remembers. */
@@ -234,6 +260,22 @@ export function cloudSource(uid: string): Source {
   const worlds = collection(db, 'users', uid, 'worlds');
   const io = albumCloud(uid);
 
+  async function editAll(edits: [Shot, ShotEdit][]) {
+    for (let i = 0; i < edits.length; i += 100) {
+      const batch = writeBatch(db);
+      for (const [s, edit] of edits.slice(i, i + 100)) {
+        if (edit.deleted) {
+          batch.set(doc(shots, s.id), removed(s.id, Date.now()));
+          batch.delete(doc(db, 'users', uid, 'images', s.id));
+          if (s.link) batch.delete(doc(db, 'links', s.link));
+        } else {
+          batch.update(doc(shots, s.id), { ...edit, editedAt: Date.now() });
+        }
+      }
+      await batch.commit();
+    }
+  }
+
   return {
     ...sharing(io),
     subscribe(on) {
@@ -338,12 +380,8 @@ export function cloudSource(uid: string): Source {
       images.set(s.id, url);
       return url;
     },
-    async edit(s: Shot, edit: ShotEdit) {
-      const batch = writeBatch(db);
-      batch.update(doc(shots, s.id), { ...edit, editedAt: Date.now() });
-      if (edit.deleted) batch.delete(doc(db, 'users', uid, 'images', s.id));
-      await batch.commit();
-    },
+    edit: (s, edit) => editAll([[s, edit]]),
+    editAll,
     saveWorld: (w) => saveWorld(uid, w),
   };
 }

@@ -67,6 +67,9 @@ export function cleanEdit(edit: ShotEdit): ShotEdit {
   return Object.fromEntries(EDITABLE.filter((k) => edit[k] !== undefined).map((k) => [k, edit[k]]));
 }
 
+/** What is left of a picture that has been removed: enough for the other computers to know, and nothing about it. */
+export const removed = (id: string, editedAt: number) => ({ id, file: '', takenAt: 0, width: 0, height: 0, deleted: true, editedAt });
+
 export const hasCoords = (s: Shot): s is Shot & { x: number; y: number; z: number } =>
   s.x !== undefined && s.y !== undefined && s.z !== undefined;
 

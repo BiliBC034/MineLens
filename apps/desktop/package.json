@@ -1,7 +1,7 @@
 {
   "name": "minelens-desktop",
   "productName": "MineLens",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "Guarda y entiende tus capturas de Minecraft",
@@ -16,7 +16,7 @@
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2"
   },
-  "homepage": "https://minelens-f3d7d.web.app",
+  "homepage": "https://minelens.bilibc.me",
   "scripts": {
     "build": "node scripts/fetch-engine.mjs && node scripts/build.mjs",
     "start": "electron .",

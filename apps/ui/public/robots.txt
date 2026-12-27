@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://minelens-f3d7d.web.app/sitemap.xml
+Sitemap: https://minelens.bilibc.me/sitemap.xml

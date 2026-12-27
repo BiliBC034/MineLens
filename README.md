@@ -2,7 +2,7 @@
 
 Guarda cada captura de Minecraft Java con sus coordenadas, reconoce las estructuras, minerales, mobs y spawners que salen en ella y los clava en un mapa con los biomas de tu seed. En el ordenador, en el móvil y en la web, en español y en inglés.
 
-**[Web y descargas](https://minelens-f3d7d.web.app)** · [Todas las versiones](../../releases)
+**[Web y descargas](https://minelens.bilibc.me)** · [Todas las versiones](../../releases)
 
 *MineLens files every Minecraft Java screenshot with its coordinates, recognises the structures, ores, mobs and spawners in it and pins them on a map painted with your seed's biomes. Available in English and Spanish.*
 
@@ -10,7 +10,7 @@ Guarda cada captura de Minecraft Java con sus coordenadas, reconoce las estructu
 
 1. La app se queda en la bandeja del sistema y detecta cuándo se abre Minecraft, con cualquier launcher.
 2. Al pulsar F2 lee la captura nueva:
-   - **Coordenadas:** con F3 abierto, lee XYZ, dimensión, orientación, bioma y versión comparando la letra del juego píxel a píxel. No usa IA, así que no se inventa números. Entiende el F3 clásico y el de paneles de la 26.4.
+   - **Coordenadas:** con F3 abierto, lee XYZ, dimensión, orientación, bioma y versión comparando la letra del juego píxel a píxel. No usa IA, así que no se inventa números. Entiende el F3 clásico, desde la 1.18, y el de paneles de la 26.4.
    - **Mundo:** lo saca del registro del juego. En tus mundos lee también la seed; en un servidor la escribes tú.
    - **Estructura:** [Intern-Decision-2B](https://huggingface.co/internlm/Intern-Decision-2B), un modelo abierto de decisiones, elige entre las 27 del catálogo. Si hay seed, se combina con los sitios donde el juego puede haber generado cada una.
    - **Minerales, mobs y spawners:** el mismo modelo los busca en dos rondas: primero propone candidatos por grupos y luego los compara entre sí. Lo que ve a medias lo propone como duda. Tarda más, así que espera a que cierres el juego. Se equivoca más que con las estructuras, y todo se corrige escribiendo en un buscador.
@@ -31,7 +31,7 @@ La lógica está en `packages/core/src/share.ts`, la misma para el escritorio (R
 
 `packages/core/src/seed.ts` repite el cálculo con el que el juego decide en qué chunk puede empezar cada estructura, con los datos de la 26.4.1. Está comprobado contra cientos de estructuras de mundos reales de 1.20.1, 1.21.7, 26.1.2 y 26.4.1. También mira que el bioma la permita. Confirma lo que ya se ha visto, no predice qué hay. Las fortalezas (stronghold) siguen otra regla y no se comprueban.
 
-`packages/core/src/biomes.ts` hace lo mismo con los biomas y pinta el mapa. Preguntándole al propio código del juego por 13 500 puntos de tres seeds, coincide en el 99,97 %. Funciona desde la 1.21.4. Las tablas salen del propio juego (ver «Versiones nuevas de Minecraft»).
+`packages/core/src/biomes.ts` hace lo mismo con los biomas y pinta el mapa. Preguntándole al propio código del juego por 13 500 puntos de tres seeds, coincide en el 99,97 %. Funciona desde la 1.18, y en un servidor real empezado en la 1.20.1 coincide en los 2754 puntos comprobados. Las tablas salen del propio juego (ver «Versiones nuevas de Minecraft»).
 
 ## El código
 
@@ -63,7 +63,7 @@ npm run dist         # instalador para este sistema
 - Una etiqueta genera los instaladores, prueba en Windows, Mac y Linux que se instalan, funcionan y se desinstalan sin dejar restos, crea la release y manda el APK a los testers de Firebase App Distribution:
 
 ```bash
-git tag v0.5.0 && git push origin v0.5.0
+git tag v0.6.0 && git push origin v0.6.0
 ```
 
 En Windows y con AppImage, las apps instaladas se actualizan solas desde la release, salvo que se desactive en los ajustes. En Mac, `.deb` y Android avisan de que hay una versión nueva.
@@ -82,9 +82,11 @@ Dos veces al día, `.github/workflows/minecraft.yml` mira si ha salido una versi
 
 Se puede lanzar a mano desde la pestaña Actions, o aquí con `node packages/core/scripts/minecraft/update.mjs` (necesita el Java de esa versión y `unzip`).
 
-## Borrar tus datos
+## Privacidad
 
-En los ajustes puedes borrar tu cuenta con todo lo que hay en la nube, y en la web y el móvil, además, lo que guarda ese dispositivo.
+La política de privacidad, la de cookies y los términos están en `apps/ui/src/lib/legal.ts`. Si cambia lo que la app guarda o a quién se lo envía, hay que cambiarlos también. Quién responde de los datos y el identificador de Google Analytics van en `apps/ui/src/lib/site.ts`: mientras falte alguno, no se mide nada ni sale el aviso de cookies. Solo mide la web, nunca la app del ordenador ni la del móvil, y solo si la persona acepta.
+
+En los ajustes cada persona puede descargar todos sus datos (desde la web), borrar su cuenta con todo lo que hay en la nube, y en la web y el móvil, además, lo que guarda ese dispositivo.
 
 ## Desinstalar
 

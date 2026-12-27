@@ -2,8 +2,12 @@
   import { type Settings, type Status, MODEL_NAMES } from '@minelens/core';
   import type { User } from 'firebase/auth';
   import type { Snippet } from 'svelte';
+  import CookieChoice from './CookieChoice.svelte';
   import Glyph from './Glyph.svelte';
   import LangSwitch from './LangSwitch.svelte';
+  import LegalLinks from './LegalLinks.svelte';
+  import { webOrigin } from '@minelens/core/firebase';
+  import { canMeasure, onWeb } from './lib/site.ts';
   import { gigabytes } from './lib/format.ts';
   import { t } from './lib/i18n.svelte.ts';
   import { bridge } from './lib/source.ts';
@@ -46,6 +50,24 @@
       await bridge!.removeWriter();
     } finally {
       deleting = false;
+    }
+  }
+
+  /** How much of the file with everything is ready, while it is being made. */
+  let packing = $state<number | null>(null);
+  async function download() {
+    packing = 0;
+    eraseError = '';
+    try {
+      const { takeout } = await import('./lib/cloud.ts');
+      const url = URL.createObjectURL(await takeout((done) => (packing = done)));
+      const link = Object.assign(document.createElement('a'), { href: url, download: 'minelens.zip' });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      eraseError = t('takeoutFailed', { e: e instanceof Error ? e.message : String(e) });
+    } finally {
+      packing = null;
     }
   }
 
@@ -218,6 +240,23 @@
 {/snippet}
 
 {#snippet dataBody()}
+  <div class="line">
+    <div class="grow">
+      <h3>{t('takeout')}</h3>
+      <p class="dim">{onWeb ? t('takeoutHelp') : t('takeoutDesktop', { u: webOrigin.replace('https://', '') })}</p>
+    </div>
+    {#if onWeb}
+      <button class="btn" onclick={download} disabled={packing !== null}>
+        {packing === null ? t('download') : t('takeoutBusy', { n: Math.round(packing * 100) })}
+      </button>
+    {/if}
+  </div>
+  {#if canMeasure}
+    <div class="line stack">
+      <h3>{t('cookiesSetting')}</h3>
+      <CookieChoice />
+    </div>
+  {/if}
   {#if !bridge}
     <div class="line">
       <div class="grow">
@@ -278,6 +317,7 @@
   {#if bridge && status}
     {@render group(t('uninstallTitle'), uninstallBody)}
   {/if}
+  <LegalLinks />
 </div>
 
 <style>

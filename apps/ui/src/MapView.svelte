@@ -12,6 +12,7 @@
     dimensionOf,
     glimpseOf,
     hasCoords,
+    oldest,
     parseSeed,
     findsOf,
     sightName,
@@ -163,8 +164,8 @@
 
   // Biomes: what the seed grows, painted under everything else.
   const seed = $derived(parseSeed(currentWorld?.seed ?? ''));
-  /** A server does not tell its version, but its pictures do. */
-  const version = $derived(currentWorld?.version ?? mine.find((s) => s.gameVersion)?.gameVersion ?? VERSIONS[0]);
+  /** The one it was made with: the oldest picture tells, however new the game is now. */
+  const version = $derived(oldest([currentWorld?.version, ...mine.map((s) => s.gameVersion)]) ?? VERSIONS[0]);
   const biomes = $derived(seed === null || !dimension ? null : biomeMap(seed, dimension, version));
   const BIOMES_KEY = 'map-biomes';
   /** All of them, only what the pictures show, or none. */

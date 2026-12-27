@@ -1,9 +1,11 @@
 <script lang="ts">
   import { type PublicShot, biomeName, isSight, sightName } from '@minelens/core';
   import LangSwitch from './LangSwitch.svelte';
+  import LegalLinks from './LegalLinks.svelte';
   import SightIcon from './SightIcon.svelte';
   import { blocks, dayText, dimensionName } from './lib/format.ts';
   import { getLang, t, tx } from './lib/i18n.svelte.ts';
+  import { contactUrl } from './lib/site.ts';
 
   let { code }: { code: string } = $props();
 
@@ -40,6 +42,7 @@
         {[dayText(shot.takenAt), shot.dimension && dimensionName(shot.dimension), shot.biome && biomeName(shot.biome, getLang())].filter(Boolean).join(', ')}
       </p>
       <p class="ad"><a href="./">{t('publicAd')}</a></p>
+      <p class="small report"><a href={contactUrl}>{t('report')}</a></p>
     </div>
   {:else if shot === null || error}
     <section class="empty">
@@ -50,6 +53,7 @@
   {:else}
     <p class="empty">{t('loading')}</p>
   {/if}
+  <footer><LegalLinks /></footer>
 </main>
 
 <style>
@@ -103,5 +107,13 @@
   }
   .ad a {
     color: var(--glow);
+  }
+  .report a {
+    color: var(--dim);
+  }
+  footer {
+    margin-top: 2.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
   }
 </style>

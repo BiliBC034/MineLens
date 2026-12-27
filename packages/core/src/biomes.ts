@@ -192,7 +192,7 @@ const OFFSET: NoiseShape = { first: -3, amplitudes: [1, 1, 1, 0] };
 const number = (version: string) => version.split('.').reduce((n, part, i) => n + (parseInt(part, 10) || 0) / 1000 ** i, 0);
 
 /** The oldest version the tables are right for. */
-export const OLDEST_BIOMES = '1.21.4';
+export const OLDEST_BIOMES = '1.18';
 
 function tableFor(version: string) {
   if (number(version) < number(OLDEST_BIOMES)) return null;

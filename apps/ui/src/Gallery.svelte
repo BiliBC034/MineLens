@@ -9,8 +9,42 @@
     shots,
     source,
     total,
+    picked,
     onopen,
-  }: { shots: Shot[]; source: Source; total: number | null; onopen: (id: string) => void } = $props();
+    onpick,
+  }: {
+    shots: Shot[];
+    source: Source;
+    total: number | null;
+    /** The ticked ones, while choosing several. */
+    picked: ReadonlySet<string> | null;
+    onopen: (id: string) => void;
+    /** `range` also takes everything since the last one. */
+    onpick: (id: string, range: boolean) => void;
+  } = $props();
+
+  const HOLD_MS = 450;
+  let hold = 0;
+  /** A long press ends in a click that must not undo it. */
+  let held = false;
+
+  function down(e: PointerEvent, s: Shot) {
+    held = false;
+    clearTimeout(hold);
+    if (e.pointerType !== 'touch' || picked || s.by) return;
+    hold = window.setTimeout(() => {
+      held = true;
+      navigator.vibrate?.(15);
+      onpick(s.id, false);
+    }, HOLD_MS);
+  }
+  const release = () => clearTimeout(hold);
+
+  function click(e: MouseEvent, s: Shot) {
+    if (held) held = false;
+    else if (picked || ((e.ctrlKey || e.metaKey) && !s.by)) onpick(s.id, e.shiftKey);
+    else onopen(s.id);
+  }
 
   const isFirstOfDay = (i: number) => i === 0 || shortDay(shots[i - 1].takenAt) !== shortDay(shots[i].takenAt);
 </script>
@@ -25,7 +59,18 @@
         <time class={{ first: isFirstOfDay(i) }} datetime={new Date(s.takenAt).toISOString()}>
           {isFirstOfDay(i) ? shortDay(s.takenAt) : timeText(s.takenAt)}
         </time>
-        <button onclick={() => onopen(s.id)}>
+        <button
+          class={{ picked: picked?.has(s.id) }}
+          aria-pressed={picked ? picked.has(s.id) : undefined}
+          aria-label={picked ? t('tick', { d: `${shortDay(s.takenAt)}, ${timeText(s.takenAt)}` }) : undefined}
+          disabled={Boolean(picked && s.by)}
+          onpointerdown={(e) => down(e, s)}
+          onpointerup={release}
+          onpointermove={(e) => Math.abs(e.movementX) + Math.abs(e.movementY) > 6 && release()}
+          onpointercancel={release}
+          oncontextmenu={(e) => held && e.preventDefault()}
+          onclick={(e) => click(e, s)}
+        >
           <img
             src={source.thumb(s)}
             alt={s.caption ?? t('shotAt', { t: timeText(s.takenAt) })}
@@ -34,7 +79,8 @@
             height="300"
           />
           {#if s.by}<span class="by">{s.by.name || t('someone')}</span>{/if}
-          {#if s.favorite}<span class="star" aria-label={t('favorite')}>★</span>{/if}
+          {#if picked && !s.by}<span class="tick" aria-hidden="true"></span>{/if}
+          {#if s.favorite && !picked}<span class="star" aria-label={t('favorite')}>★</span>{/if}
           {#if seen.length}
             <span class="seen">{#each seen.slice(0, 4) as id (id)}<SightIcon {id} size={26} />{/each}</span>
           {/if}
@@ -86,6 +132,39 @@
   }
   button:hover {
     border-color: var(--glow);
+  }
+  button.picked {
+    border-color: var(--glow);
+    outline: 3px solid var(--glow);
+    outline-offset: -1px;
+  }
+  button:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .tick {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 26px;
+    height: 26px;
+    background: rgb(15 14 18 / 0.7);
+    border: 2px solid #f4f1ec;
+  }
+  .picked .tick {
+    background: var(--glow);
+  }
+  /* A pixel tick: two strokes at right angles, turned. */
+  .picked .tick::after {
+    content: '';
+    position: absolute;
+    left: 7px;
+    top: 2px;
+    width: 8px;
+    height: 13px;
+    border: solid var(--on-glow);
+    border-width: 0 3px 3px 0;
+    rotate: 45deg;
   }
   img {
     display: block;

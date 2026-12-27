@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type Place, type SavedWorld, type SharedWorlds, type Shot, VERSIONS, type World, chunkbaseUrl, worldIdOf } from '@minelens/core';
+  import { type Place, type SavedWorld, type SharedWorlds, type Shot, OLDER_VERSIONS, VERSIONS, type World, chunkbaseUrl, worldIdOf } from '@minelens/core';
   import ShareWorld from './ShareWorld.svelte';
   import { t } from './lib/i18n.svelte.ts';
   import { type Source, bridge } from './lib/source.ts';
@@ -34,7 +34,7 @@
     ]
       .filter(Boolean)
       .join(', ');
-  const versions = $derived([...new Set([editing?.version, ...VERSIONS].filter((v) => v !== undefined))]);
+  const versions = $derived([...new Set([editing?.version, ...VERSIONS, ...OLDER_VERSIONS].filter((v) => v !== undefined))]);
 
   function open(world?: World) {
     editing = world ? { ...world } : { id: crypto.randomUUID(), name: '', version: VERSIONS[0], editedAt: 0 };
@@ -133,6 +133,7 @@
         <select bind:value={world.version}>
           {#each versions as v (v)}<option value={v}>{v}</option>{/each}
         </select>
+        <span class="dim small">{t('versionHelp')}</span>
       </label>
       {#if error}<p class="bad" role="alert">{error}</p>{/if}
       <div class="row">

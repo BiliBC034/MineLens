@@ -35,10 +35,10 @@ for (const [char, hex] of Object.entries(GLYPHS)) {
 }
 
 /**
- * Text colours worth trying, together: the classic F3 grey, plain white (HUD mods, chat), and the panels that 26.4
- * brought, with grey labels, white values and dimmer punctuation on the same line.
+ * Text colours worth trying, together: the classic F3 grey, the slightly darker one it came out as before 26.1, plain
+ * white (HUD mods, chat), and the panels that 26.4 brought, with grey labels, white values and dimmer punctuation on the same line.
  */
-const COLOURS = [[0xe0], [0xff], [0xe0, 0xff, 0xd0]];
+const COLOURS = [[0xe0], [0xdd], [0xff], [0xe0, 0xff, 0xd0]];
 const TOLERANCE = 2;
 const SPACE_COLUMNS = 4;
 

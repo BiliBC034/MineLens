@@ -1,4 +1,4 @@
-import { EDITABLE, type SharedShot, type Shot, type ShotEdit, type World, type Write } from '@minelens/core';
+import { EDITABLE, type SharedShot, type Shot, type ShotEdit, type World, type Write, removed } from '@minelens/core';
 import { firebaseConfig } from '@minelens/core/firebase';
 
 type Value =
@@ -128,12 +128,16 @@ export class Cloud {
   }
 
   async pushEdit(id: string, edit: ShotEdit & { editedAt: number }) {
+    if (edit.deleted) {
+      await this.commit([
+        { update: { name: this.name('shots', id), fields: encodeFields(removed(id, edit.editedAt)) } },
+        { delete: this.name('images', id) },
+        ...(edit.link ? [{ delete: `${DB}/links/${edit.link}` }] : []),
+      ]);
+      return;
+    }
     const fields = encodeFields(edit);
-    const writes: unknown[] = [
-      { update: { name: this.name('shots', id), fields }, updateMask: { fieldPaths: Object.keys(fields) } },
-    ];
-    if (edit.deleted) writes.push({ delete: this.name('images', id) });
-    await this.commit(writes);
+    await this.commit([{ update: { name: this.name('shots', id), fields }, updateMask: { fieldPaths: Object.keys(fields) } }]);
   }
 
   async pushWorld(world: World) {

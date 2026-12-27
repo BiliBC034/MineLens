@@ -10,6 +10,7 @@ import {
   chunkbaseUrl,
   cleanEdit,
   findPlaces,
+  oldest,
   guessLang,
   nearestCandidate,
   parseSeed,
@@ -117,6 +118,11 @@ test('knows the biomes of a seed, in every dimension', () => {
     const map = biomeMap(SEED, dimension, version)!;
     assert.equal(map.names[map.at(x, z)], biome, `${version} ${dimension} ${x} ${z}`);
   }
+  // What came with each version is not there before it.
+  const has = (version: string, biome: string) => biomeMap(SEED, 'overworld', version)!.names.includes(biome);
+  assert.deepEqual(['1.18.2', '1.19.4', '1.20.1', '1.21.1', '1.21.4'].map((v) => ['mangrove_swamp', 'cherry_grove', 'pale_garden'].filter((b) => has(v, b)).length), [0, 1, 2, 2, 3]);
+  assert.equal(oldest(['26.4.1', undefined, '1.20.1', '1.21.7']), '1.20.1');
+  assert.equal(oldest([undefined]), undefined);
   assert.equal(biomeMap(SEED, 'overworld', '1.12.2'), null);
   assert.equal(biomeMap(SEED, 'twilight_forest', '26.4.1'), null);
 });

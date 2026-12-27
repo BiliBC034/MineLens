@@ -117,18 +117,21 @@ export const STRUCTURES = {
   ancient_city: {
     name: { es: 'Ciudad antigua', en: 'Ancient city' },
     dimension: 'overworld',
+    since: '1.19',
     prompt: 'ancient city: dark deepslate ruins with sculk and blue soul lanterns, deep underground',
     icon: ['14181f 0 0 16 16', '39414d 2 3 12 2', '39414d 2 3 3 11', '39414d 11 3 3 11', '0c5a66 0 13 16 3', '29c4d6 3 14 1 1', '29c4d6 9 14 1 1', '29c4d6 13 13 1 1', '7de9f2 7 6 2 3', '39414d 7 5 2 1'],
   },
   trial_chambers: {
     name: { es: 'Cámara de desafíos', en: 'Trial chambers' },
     dimension: 'overworld',
+    since: '1.21',
     prompt: 'trial chambers: underground rooms of orange and green copper and tuff bricks',
     icon: ['5f6660 0 0 16 16', 'c56f4b 1 1 14 3', '5fa58a 1 12 14 3', 'c56f4b 1 4 3 8', '5fa58a 12 4 3 8', '23262a 4 4 8 8', 'f2a53d 6 6 4 4', '7a3a22 7 7 2 2'],
   },
   trail_ruins: {
     name: { es: 'Ruinas del sendero', en: 'Trail ruins' },
     dimension: 'overworld',
+    since: '1.20',
     prompt: 'trail ruins: buried terracotta and brick walls being dug out of dirt and gravel',
     icon: ['7a5636 0 0 16 16', '6aa04a 0 0 16 3', '8f8a86 0 8 5 3', 'c4693d 4 5 8 2', '4f7fb0 4 7 2 6', 'c4693d 10 7 2 6', 'd8b04a 6 11 4 2', '8f8a86 12 12 4 2'],
   },

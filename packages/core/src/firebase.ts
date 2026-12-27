@@ -7,4 +7,4 @@ export const firebaseConfig = {
   messagingSenderId: '443627639695',
 };
 
-export const webOrigin = 'https://minelens-f3d7d.web.app';
+export const webOrigin = 'https://minelens.bilibc.me';

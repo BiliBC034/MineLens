@@ -16,11 +16,20 @@ export interface World {
   editedAt: number;
 }
 
+/** Older versions that a world may have been made with, and whose biomes are known too. */
+export const OLDER_VERSIONS = ['1.21.4', '1.20.1', '1.19.4', '1.18.2'];
+
+const number = (version: string) => version.split('.').reduce((n, part, i) => n + (parseInt(part, 10) || 0) / 1000 ** i, 0);
+
+/** The oldest of some versions. A picture proves that the land in it was there by then, whatever the world runs now. */
+export const oldest = (versions: (string | undefined)[]): string | undefined =>
+  versions.filter((v) => v !== undefined && number(v) > 0).reduce((a, b) => (a !== undefined && number(a) <= number(b!) ? a : b), undefined);
+
 /** Reads the biome of any block of a world, as long as its seed and version allow it. */
 export function biomesOf(world: World | undefined, dimension: string | undefined, gameVersion?: string): BiomeAt | undefined {
   const seed = parseSeed(world?.seed ?? '');
   if (seed === null) return undefined;
-  const map = biomeMap(seed, dimension ?? 'overworld', world?.version ?? gameVersion ?? VERSIONS[0]);
+  const map = biomeMap(seed, dimension ?? 'overworld', oldest([world?.version, gameVersion]) ?? VERSIONS[0]);
   return map ? (x, z) => map.names[map.at(x, z)] : undefined;
 }
 
