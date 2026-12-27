@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Shot, Status, World } from '@minelens/core';
-  import { decisionLabel, dimensionOf, findPlaces, hasCoords, worldIdOf } from '@minelens/core';
+  import { MODEL_NAMES, decisionLabel, dimensionOf, findPlaces, hasCoords, worldIdOf } from '@minelens/core';
   import { Capacitor } from '@capacitor/core';
   import type { User } from 'firebase/auth';
   import Connect from './Connect.svelte';
@@ -13,7 +13,7 @@
   import SignIn from './SignIn.svelte';
   import Structures from './Structures.svelte';
   import Worlds from './Worlds.svelte';
-  import { dimensionName, plain, searchText } from './lib/format.ts';
+  import { dimensionName, gigabytes, plain, searchText } from './lib/format.ts';
   import { getLang, setLang, t } from './lib/i18n.svelte.ts';
   import { type Source, bridge, desktopSource } from './lib/source.ts';
 
@@ -65,6 +65,17 @@
       (m) => (error = m),
     ),
   );
+
+  // One element scrolls for every section, so each has to remember where it was left.
+  let main = $state<HTMLElement>();
+  const scrolled: Partial<Record<View, number>> = {};
+  $effect.pre(() => {
+    const leaving = view;
+    return () => {
+      if (main) scrolled[leaving] = main.scrollTop;
+    };
+  });
+  $effect(() => main?.scrollTo(0, scrolled[view] ?? 0));
 
   const byId = $derived(new Map(worlds.map((w) => [w.id, w])));
   const all = $derived(shots ?? []);
@@ -146,6 +157,7 @@
           <button class={{ on: view === id }} aria-current={view === id ? 'page' : undefined} onclick={() => (view = id)}>
             <Glyph name={id} />
             <span>{t(id)}</span>
+            {#if id === 'settings' && status?.update.status === 'available'}<i class="news" title={t('updAvailable', { v: status.update.version! })}></i>{/if}
           </button>
         {/each}
       </nav>
@@ -187,7 +199,17 @@
       </form>
     {/if}
 
-    <main>
+    <main bind:this={main}>
+      {#if status?.writer.offer}
+        <aside class="offer" aria-labelledby="offer">
+          <div>
+            <h2 id="offer">{t('offerTitle')}</h2>
+            <p>{t('offerText', { m: MODEL_NAMES.writer, gb: gigabytes(status.writer.size) })}</p>
+          </div>
+          <button class="btn main" onclick={() => bridge!.setting('captions', true)}>{t('offerYes')}</button>
+          <button class="btn" onclick={() => bridge!.setting('captions', false)}>{t('offerNo')}</button>
+        </aside>
+      {/if}
       {#if error}<p class="error" role="alert">{t('loadError', { e: error })}</p>{/if}
       {#if view === 'settings'}
         <Settings {status} {user} count={all.length} />
@@ -271,6 +293,11 @@
     color: var(--text);
     border-color: var(--glow);
   }
+  .news {
+    width: 8px;
+    height: 8px;
+    background: var(--glow);
+  }
   .status {
     margin-left: auto;
     color: var(--dim);
@@ -299,9 +326,32 @@
     max-width: 100%;
   }
   main {
+    /* So that what is placed absolutely inside scrolls with it. */
+    position: relative;
     grid-row: 3;
     min-height: 0;
     overflow: auto;
+  }
+  .offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0.75rem 1.25rem;
+    padding: 0.9rem 1rem;
+    background: var(--panel);
+    border-left: 4px solid var(--glow);
+  }
+  .offer div {
+    flex: 1 1 22rem;
+  }
+  .offer h2 {
+    font-size: 1rem;
+    font-weight: 650;
+  }
+  .offer p {
+    color: var(--dim);
+    font-size: 0.9rem;
   }
   .wait {
     display: grid;

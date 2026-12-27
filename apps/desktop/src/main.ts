@@ -62,7 +62,9 @@ const config = new JsonFile(path.join(data, 'config.json'), {
   autostart: true,
   openWithGame: false,
   notify: true,
-  captions: true,
+  /** null until the user has said whether they want descriptions, which need another model. */
+  captions: null as boolean | null,
+  autoUpdate: true,
   language: '' as Settings['language'] | '',
   /** Left by an update that restarts the app: whether to show the window, and until when that matters. */
   restart: { attended: false, until: 0 },
@@ -96,6 +98,7 @@ const installer = new Installer({
 
 const updates = new Updates(
   statusChanged,
+  () => config.data.autoUpdate,
   () => !window && !game.isRunning && !pipeline.busy,
   (attended) => {
     config.data.restart = { attended, until: Date.now() + 5 * 60_000 };
@@ -107,7 +110,7 @@ const pipeline = new Pipeline({
   library,
   worlds,
   language,
-  captions: () => config.data.captions,
+  captions: () => config.data.captions === true,
   installer,
   binDir: path.join(resources, 'llama'),
   modelDir: path.join(data, 'models'),
@@ -147,7 +150,8 @@ const game = new GameWatcher(
 );
 
 function status(): Status {
-  const { autostart, openWithGame, notify, captions } = config.data;
+  const { autostart, openWithGame, notify, autoUpdate } = config.data;
+  const captions = config.data.captions === true;
   return {
     game: game.isRunning,
     busy: pipeline.busy,
@@ -158,11 +162,11 @@ function status(): Status {
     ai: installer.isComplete ? 'ready' : downloading ? 'downloading' : 'missing',
     aiCanDecide: installer.has(DECIDER_FILES),
     aiCanWrite: captions && installer.has(WRITER_FILES),
-    writer: { size: sizeOf(WRITER_FILES), onDisk: installer.hasSome(WRITER_FILES) },
+    writer: { size: sizeOf(WRITER_FILES), onDisk: installer.hasSome(WRITER_FILES), offer: config.data.captions === null },
     aiProgress,
     aiSize: installer.size,
     account: cloud?.session.email ?? null,
-    settings: { autostart, openWithGame, notify, captions, language: language() },
+    settings: { autostart, openWithGame, notify, captions, autoUpdate, language: language() },
     version: app.getVersion(),
     platform:
       process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : process.env.APPIMAGE ? 'appimage' : 'deb',
@@ -322,10 +326,11 @@ handle('setting', (key: keyof Settings, value: Settings[keyof Settings]) => {
     if (typeof value !== 'string' || !(value in LANGS)) return;
     config.data.language = value;
     createTrayMenu();
-  } else if (['autostart', 'openWithGame', 'notify', 'captions'].includes(key)) {
+  } else if (['autostart', 'openWithGame', 'notify', 'captions', 'autoUpdate'].includes(key)) {
     config.data[key] = value === true;
     if (key === 'autostart') setAutostart(config.data.autostart);
     if (key === 'captions') captionsChanged();
+    if (key === 'autoUpdate') updates.check();
   }
   config.save();
   statusChanged();

@@ -209,9 +209,8 @@
 </dialog>
 
 <style>
-  .landing {
-    height: 100%;
-    overflow: auto;
+  /* The page itself scrolls, and nothing inside it: two scrollers would be two scrollbars. */
+  :global(html:has(.landing)) {
     scroll-behavior: smooth;
   }
   header,

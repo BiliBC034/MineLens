@@ -154,21 +154,37 @@
 
 {#snippet updateBody()}
   {const update = $derived(status!.update)}
+  {const installs = $derived(status!.platform === 'windows' || status!.platform === 'appimage')}
+  {const automatic = $derived(installs && status!.settings.autoUpdate)}
   <div class="line">
     <p class="grow">
       {#if update.status === 'downloading'}{t('updDownloading', { v: update.version! })}
-      {:else if update.status === 'ready'}{t('updReady', { v: update.version! })}
+      {:else if update.status === 'ready'}{t(automatic ? 'updReady' : 'updReadyAsk', { v: update.version! })}
       {:else if update.status === 'available'}{t('updAvailable', { v: update.version! })}
-      {:else}{t(status!.platform === 'windows' || status!.platform === 'appimage' ? 'upToDate' : 'upToDateManual', {
-          v: status!.version,
-        })}{/if}
+      {:else}{t(automatic ? 'upToDate' : 'upToDateManual', { v: status!.version })}{/if}
     </p>
     {#if update.status === 'ready'}
       <button class="btn main" onclick={() => bridge!.installUpdate()}>{t('updNow')}</button>
+    {:else if update.status === 'available' && installs}
+      <button class="btn main" onclick={() => bridge!.installUpdate()}>{t('updInstall')}</button>
     {:else if update.status === 'available'}
       <a class="btn main" href={update.url} target="_blank" rel="noopener">{t('updGet')}</a>
     {/if}
   </div>
+  {#if installs}
+    <label class="line">
+      <span class="grow">
+        <span class="name">{t('setAutoUpdate')}</span>
+        <span class="dim">{t('setAutoUpdateHelp')}</span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={status!.settings.autoUpdate}
+        onchange={(e) => bridge!.setting('autoUpdate', e.currentTarget.checked)}
+      />
+    </label>
+  {/if}
 {/snippet}
 
 {#snippet appUpdateBody()}

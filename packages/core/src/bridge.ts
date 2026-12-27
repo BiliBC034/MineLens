@@ -8,6 +8,8 @@ export interface Settings {
   notify: boolean;
   /** Have a second model describe each picture. */
   captions: boolean;
+  /** Install new versions by itself; if not, the app only says that there is one. */
+  autoUpdate: boolean;
   language: Lang;
 }
 
@@ -37,8 +39,8 @@ export interface Status {
   ai: 'missing' | 'downloading' | 'ready';
   aiCanDecide: boolean;
   aiCanWrite: boolean;
-  /** The describing model: how much it takes, and whether any of it is on this computer. */
-  writer: { size: number; onDisk: boolean };
+  /** The describing model: how much it takes, whether any of it is on this computer, and whether to offer it. */
+  writer: { size: number; onDisk: boolean; offer: boolean };
   /** 0..1 while the models download. */
   aiProgress: number;
   /** Bytes being downloaded, or still to download. */

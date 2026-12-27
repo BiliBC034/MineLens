@@ -18,12 +18,16 @@ export const isNewer = (a: string, b: string) => {
 export class Updates {
   state: UpdateState = { status: 'none' };
   private onChange: () => void;
+  private automatic: () => boolean;
   private isIdle: () => boolean;
   private onRestart: (attended: boolean) => void;
+  /** Somebody pressed the button, so it restarts as soon as it has arrived. */
+  private asked = false;
 
   /** `onRestart` is told whether somebody asked for it, so the new version knows if it should show itself. */
-  constructor(onChange: () => void, isIdle: () => boolean, onRestart: (attended: boolean) => void) {
+  constructor(onChange: () => void, automatic: () => boolean, isIdle: () => boolean, onRestart: (attended: boolean) => void) {
     this.onChange = onChange;
+    this.automatic = automatic;
     this.isIdle = isIdle;
     this.onRestart = onRestart;
   }
@@ -31,26 +35,39 @@ export class Updates {
   start() {
     if (!app.isPackaged) return;
     const { autoUpdater } = updater;
-    autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
-    autoUpdater.on('update-available', (i) => this.set({ status: 'downloading', version: i.version }));
-    autoUpdater.on('update-downloaded', (i) => this.set({ status: 'ready', version: i.version }));
+    autoUpdater.on('update-available', (i) => this.set({ status: autoUpdater.autoDownload ? 'downloading' : 'available', version: i.version }));
+    autoUpdater.on('update-downloaded', (i) => {
+      this.set({ status: 'ready', version: i.version });
+      if (this.asked) this.install(true);
+    });
     autoUpdater.on('error', () => {
+      this.asked = false;
       if (this.state.status === 'downloading') this.set({ status: 'none' });
     });
-    const check = () => {
-      if (this.state.status === 'ready') return;
-      void (canInstall() ? autoUpdater.checkForUpdates() : this.look()).catch(() => {});
-    };
-    setTimeout(check, 20_000);
-    setInterval(check, CHECK_EVERY);
+    setTimeout(() => this.check(), 20_000);
+    setInterval(() => this.check(), CHECK_EVERY);
     // The app lives in the tray for days, so waiting for it to quit could take forever.
     setInterval(() => {
-      if (this.isIdle()) this.install(false);
+      if (this.automatic() && this.isIdle()) this.install(false);
     }, 30_000);
   }
 
+  /** Also when the user changes their mind about automatic updates. */
+  check() {
+    if (!app.isPackaged) return;
+    const { autoUpdater } = updater;
+    autoUpdater.autoDownload = autoUpdater.autoInstallOnAppQuit = this.automatic();
+    if (this.state.status === 'ready' || this.state.status === 'downloading') return;
+    void (canInstall() ? autoUpdater.checkForUpdates() : this.look()).catch(() => {});
+  }
+
   install(attended: boolean) {
+    if (this.state.status === 'available' && canInstall()) {
+      this.asked = true;
+      this.set({ status: 'downloading', version: this.state.version });
+      void updater.autoUpdater.downloadUpdate().catch(() => {});
+      return;
+    }
     if (this.state.status !== 'ready') return;
     this.onRestart(attended);
     updater.autoUpdater.quitAndInstall(true, true);
