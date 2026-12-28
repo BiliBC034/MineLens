@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -304,12 +305,12 @@ export async function newComputer(pictures) {
 
 /** A window that something else covers stops drawing, and then nothing in it can be pressed. */
 const AWAKE = ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
-const ELECTRON = { win32: 'electron.exe', darwin: 'Electron.app/Contents/MacOS/Electron' }[process.platform] ?? 'electron';
 
 /** `t` is the test: whatever happens in it, no window may stay open, or the run would never end. */
 export async function desktop(t, { home }, lang = 'es') {
   const electron = await playwright._electron.launch({
-    executablePath: path.join(ROOT, 'node_modules/electron/dist', ELECTRON),
+    // Says where the program is, and downloads it if it is not there yet.
+    executablePath: createRequire(import.meta.url)('electron'),
     args: ['-r', path.join(import.meta.dirname, 'computer.cjs'), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(BUILD, 'app'), `--user-data-dir=${path.join(home, 'data')}`, `--lang=${lang}`, ...AWAKE],
     env: {
       ...process.env,
