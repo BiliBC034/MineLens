@@ -115,9 +115,13 @@ test('one’s own pictures: find them, correct them, tick them off, change sever
   await eventually(async () => (await stored(`users/${session.uid}/shots`)).filter((s) => s.worldId === friends).length, 3);
   await page.keyboard.press('Escape');
 
-  // Removing leaves nothing about the picture.
+  // Removing leaves nothing about the picture. Its button does not move when the large picture arrives.
   await open(page, 0);
-  await page.getByRole('button', { name: 'Quitar de MineLens' }).click();
+  const remove = page.getByRole('button', { name: 'Quitar de MineLens' });
+  const place = (await remove.boundingBox()).x;
+  await eventually(() => page.locator('.picture img').evaluate((i) => i.naturalWidth), 1280);
+  assert.equal((await remove.boundingBox()).x, place);
+  await remove.click();
   await page.getByRole('button', { name: 'Sí, quitarla' }).click();
   await eventually(() => cards(page).count(), 4);
   await eventually(async () => Object.keys(await saved(4)).sort(), ['$id', 'deleted', 'editedAt', 'file', 'height', 'id', 'takenAt', 'width']);
