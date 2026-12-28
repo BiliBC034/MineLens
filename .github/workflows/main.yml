@@ -1,0 +1,67 @@
+name: Main
+
+# What is merged goes out by itself: the site and the rules at once, and a new version of the apps when the titles of
+# what has been merged say that there is something new in them.
+on:
+  push:
+    branches: [main]
+  # The robot that follows Minecraft starts it by hand: what it merges does not start anything by itself.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: apps/ui/dist
+      # No stored key: Google trusts this repository's own identity (see AGENTS.md).
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: projects/443627639695/locations/global/workloadIdentityPools/github/providers/github
+          service_account: github-deploy@minelens-f3d7d.iam.gserviceaccount.com
+      - run: npm install --global firebase-tools@15.18.0
+      - run: firebase deploy --only hosting,firestore:rules --non-interactive
+
+  version:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: next
+        run: node .github/next-version.mjs >> "$GITHUB_OUTPUT"
+      # A tag made from here does not start the builds by itself.
+      - if: steps.next.outputs.tag
+        env:
+          TAG: ${{ steps.next.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag "$TAG"
+          git push origin "$TAG"
+          gh workflow run apps.yml --ref "$TAG"

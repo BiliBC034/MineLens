@@ -50,6 +50,21 @@
     }
   }
 
+  const finished = $derived(shots.length > 0 && shots.every((s) => s.done));
+  async function finish() {
+    busy = true;
+    done = error = '';
+    const n = shots.length;
+    try {
+      await source.markDone($state.snapshot(shots), !finished);
+      done = t('bulkDone', { n });
+    } catch (e) {
+      error = t('saveFailed', { e: e instanceof Error ? e.message : String(e) });
+    } finally {
+      busy = false;
+    }
+  }
+
   async function remove() {
     const list = shots;
     removing = false;
@@ -76,6 +91,7 @@
       <Combo id="bulk-finds" up choices={findChoices()} placeholder={t('bulkFind')} {icon} onpick={(v) => change(shots, (s) => ({ found: [...new Set([...findsOf(s), v])] }))} />
     </div>
     <button class="btn" onclick={() => change(shots, () => ({ favorite: !starred }))}>{starred ? '★' : '☆'} {t(starred ? 'bulkUnstar' : 'favorite')}</button>
+    <button class="btn" onclick={finish}>{t(finished ? 'bulkUndone' : 'doneMark')}</button>
     {#if shared.length}
       <button class="btn" onclick={() => change(shared, () => ({ private: !hidden }))}>{t(hidden ? 'bulkShare' : 'bulkHide')}</button>
     {/if}

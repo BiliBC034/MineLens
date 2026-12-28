@@ -53,18 +53,36 @@ export const worldIdFor = (name: string) => `w${hash(name)}`;
 export const worldIdOf = (s: Shot): string | undefined =>
   s.worldId !== undefined ? s.worldId || undefined : s.world ? worldIdFor(s.world) : undefined;
 
-const CHUNKBASE_DIMENSION: Record<string, string> = { overworld: 'overworld', the_nether: 'nether', the_end: 'end' };
+const nameKey = (w: { name: string }) => w.name.trim().toLowerCase().replace(/:25565$/, '').replace(/\.$/, '');
 
-export function chunkbaseUrl(world: World, dimension = 'overworld', x = 0, z = 0): string | null {
-  if (!world.seed) return null;
-  const [major, minor] = (world.version ?? VERSIONS[0]).split('.');
-  const params = new URLSearchParams({
-    seed: world.seed,
-    platform: `java_${major}_${minor}`,
-    dimension: CHUNKBASE_DIMENSION[dimension] ?? 'overworld',
-    x: String(Math.round(x)),
-    z: String(Math.round(z)),
-    zoom: '0.5',
-  });
-  return `https://www.chunkbase.com/apps/seed-map#${params}`;
+/** Whether a name is the address of a server that is the same one for everybody: not of somebody's own network. */
+export const isPublicServer = (name: string) =>
+  /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?$/i.test(name) && !/^(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(name) && !/\.local(:|$)/i.test(name);
+
+/**
+ * Whether two worlds are really the same one, written down twice: when joining an album and again when the computer
+ * finds the server, for example. Different seeds or different albums mean that they are not.
+ */
+export function sameWorld(a: World, b: World): boolean {
+  if (a.id === b.id || a.deleted || b.deleted || (a.album && b.album && a.album !== b.album)) return false;
+  const [x, y] = [a, b].map((w) => parseSeed(w.seed ?? ''));
+  if (x !== null && y !== null) return x === y;
+  // Two people can each have a world called New World, but not on this account and with the same name by chance.
+  return nameKey(a) === nameKey(b);
+}
+
+/** Makes one of two worlds: the one to save, the one to delete, and the pictures that have to change place. */
+export function mergeWorlds(a: World, b: World, shots: Shot[]): { keep: World; drop: World; move: Shot[] } {
+  const mine = shots.filter((s) => !s.by);
+  const inside = (w: World) => mine.filter((s) => worldIdOf(s) === w.id);
+  // The one that new pictures go to by themselves stays, or else the album, or else the fuller one.
+  const detected = (w: World) => mine.some((s) => s.world && worldIdFor(s.world) === w.id) || worldIdFor(w.name) === w.id;
+  const score = (w: World) => (detected(w) ? 1e9 : 0) + (w.album ? 1e6 : 0) + inside(w).length;
+  const [keep, drop] = score(b) > score(a) ? [b, a] : [a, b];
+  const version = oldest([keep.version, drop.version]);
+  return {
+    keep: { ...keep, seed: keep.seed || drop.seed, version, album: keep.album ?? drop.album },
+    drop: { ...drop, album: undefined, deleted: true },
+    move: inside(drop),
+  };
 }

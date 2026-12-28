@@ -17,6 +17,8 @@ export const contactUrl = OWNER.email ? `mailto:${OWNER.email}` : ISSUES;
 
 /** The website itself, and not the desktop window or the phone app, where nothing is ever measured. */
 export const onWeb = !window.minelens && !Capacitor.isNativePlatform();
+/** People are asked even before anything is measured, and their answer is kept for when it is. */
+export const asksAboutCookies = onWeb && Boolean(MEASUREMENT_ID);
 export const canMeasure = onWeb && Boolean(MEASUREMENT_ID && OWNER.name && OWNER.email);
 
 export const LEGAL = ['privacidad', 'cookies', 'terminos'] as const;

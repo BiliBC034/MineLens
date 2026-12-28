@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { Present, Shot, ShotEdit } from '@minelens/core';
+import { EDITABLE, type Present, type Shot, type ShotEdit } from '@minelens/core';
 import { JsonFile } from './store.ts';
 
 /** A shot plus what only this computer needs to know about it. */
@@ -13,7 +13,8 @@ export interface Entry extends Shot {
   analysis?: number;
   /** The same for the questions about ores, mobs and spawners. */
   searched?: number;
-  captioned?: boolean;
+  /** What `caption` was written from; `true` in the ones from before 0.7. */
+  captioned?: string | true;
   /** `base` has the picture and coordinates; `full` also has what the AI saw. */
   uploaded?: 'base' | 'full';
   editPending?: boolean;
@@ -62,6 +63,14 @@ export class Library extends EventEmitter<{ change: [] }> {
 
   edit(id: string, edit: ShotEdit) {
     this.patch(id, { ...edit, editedAt: Date.now(), editPending: true });
+  }
+
+  /** An edit made on another device. The newest wins; what only this computer had changed is kept, and sent back. */
+  merge(id: string, edit: ShotEdit, editedAt: number) {
+    const mine = this.get(id);
+    if (!mine || (mine.editedAt ?? 0) >= editedAt) return;
+    const extra = mine.editPending && EDITABLE.some((k) => mine[k] !== undefined && edit[k] === undefined);
+    this.patch(id, { ...edit, editedAt: extra ? Date.now() : editedAt, editPending: extra });
   }
 
   /** Marks everything for upload again: used when another account signs in. */

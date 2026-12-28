@@ -8,8 +8,13 @@
   ],
   "scripts": {
     "check": "tsc -p apps/desktop && npm run check -w apps/ui",
-    "test": "node --test \"packages/*/test/*.test.ts\" \"apps/desktop/test/*.test.ts\"",
+    "test": "node --test test/version.test.mjs \"packages/*/test/*.test.ts\" \"apps/desktop/test/*.test.ts\"",
     "test:rules": "firebase emulators:exec --only firestore,auth --project demo-minelens \"node --test --test-concurrency=1 test/rules.test.mjs test/sync.test.mjs\"",
+    "test:e2e": "node test/e2e/build.mjs && firebase emulators:exec --only firestore,auth --project minelens-f3d7d \"node --test --test-concurrency=1 --test-timeout=300000 test/e2e/web.test.mjs test/e2e/desktop.test.mjs\" && node test/e2e/controls.mjs",
+    "test:web": "node test/e2e/build.mjs && firebase emulators:exec --only firestore,auth --project minelens-f3d7d \"node --test --test-concurrency=1 --test-timeout=300000 test/e2e/web.test.mjs\"",
+    "test:desktop": "node test/e2e/build.mjs && firebase emulators:exec --only firestore,auth --project minelens-f3d7d \"node --test --test-concurrency=1 --test-timeout=300000 test/e2e/desktop.test.mjs\"",
+    "test:android": "node test/e2e/build.mjs && node test/e2e/phone.mjs && npm run test:android:run",
+    "test:android:run": "firebase emulators:exec --only firestore,auth --project minelens-f3d7d \"node --test --test-concurrency=1 --test-timeout=600000 test/e2e/android.test.mjs\"",
     "build:web": "npm run build -w apps/ui",
     "build:desktop": "npm run build:web && npm run build -w apps/desktop",
     "desktop": "npm run build:desktop && npm start -w apps/desktop",
@@ -19,6 +24,7 @@
     "@firebase/rules-unit-testing": "^6.0.0",
     "@types/node": "^26.6.12",
     "firebase": "^13.5.1",
+    "playwright-core": "^1.66.1",
     "typescript": "^7.1.2"
   }
 }

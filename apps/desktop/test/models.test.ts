@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import sharp from 'sharp';
 import { Installer } from '../src/installer.ts';
 import { Library } from '../src/library.ts';
-import { DECIDER_FILES, type ModelFile, WRITER_FILES } from '../src/models.ts';
+import { MODEL_FILES, type ModelFile } from '../src/models.ts';
 import { Pipeline } from '../src/pipeline.ts';
 import { Worlds } from '../src/worlds.ts';
 
@@ -23,7 +23,7 @@ async function until(ok: () => boolean) {
 
 const content = (name: string) => Buffer.from(name.repeat(50_000));
 const model = (name: string): ModelFile => ({
-  name: WRITER_FILES.concat(DECIDER_FILES)[Number(name)].name,
+  name: MODEL_FILES[Number(name)].name,
   url: `https://models.test/${name}`,
   size: content(name).length,
   sha256: createHash('sha256').update(content(name)).digest('hex'),
@@ -54,98 +54,76 @@ function store(t: { after: (fn: () => void) => void }) {
   return state;
 }
 
-test('downloads the decision model first, and stops the other when nobody wants it', async (t) => {
+test('goes on with a download where it was left, and clears away what older versions used', async (t) => {
   const dir = await temp();
   const web = store(t);
-  const [writer, decider] = [model('0'), model('2')];
-  let wanted = [decider, writer];
+  const files = [model('0'), model('1')];
   const progress: number[] = [];
-  const files: boolean[] = [];
-  const installer: Installer = new Installer({
-    modelDir: dir,
-    wanted: () => wanted,
-    onProgress: (p) => progress.push(p),
-    onFile: () => files.push(installer.has([decider])),
-  });
+  const make = () => new Installer({ modelDir: dir, files, onProgress: (p) => progress.push(p) });
+  const names = async () => (await fs.readdir(dir)).sort();
+  await fs.writeFile(path.join(dir, 'Qwen3.5-0.8B-Q8_0.gguf'), 'old');
+  // As the computer leaves it when it is switched off half way.
+  await fs.writeFile(path.join(dir, `${files[1].name}.part`), content('1').subarray(0, 20_000));
 
-  web.pauseAt = '0';
-  const done = installer.install();
-  await until(() => web.requests.length === 2 && installer.hasSome([writer]));
-  assert.deepEqual(web.requests, ['2@0', '0@0']);
-  assert.deepEqual(files, [true]);
+  const installer = make();
+  installer.tidy();
+  assert.deepEqual(await names(), [`${files[1].name}.part`]);
   assert.equal(installer.isComplete, false);
-
-  // Descriptions are turned off half way through.
-  wanted = [decider];
-  installer.refresh();
-  await done;
-  assert.equal(installer.isComplete, true);
-  assert.equal(installer.has([writer]), false);
-  assert.equal(installer.hasSome([writer]), true);
-
-  // Turned on again: it goes on from where it was.
-  wanted = [decider, writer];
-  web.pauseAt = '';
+  assert.equal(installer.size, files[0].size + files[1].size);
   await installer.install();
-  assert.match(web.requests[2], /^0@[1-9]/);
+  assert.deepEqual(web.requests, ['0@0', '1@20000']);
   assert.equal(installer.isComplete, true);
+  assert.deepEqual(await names(), files.map((f) => f.name).sort());
   assert.ok(progress.every((p) => p >= 0 && p <= 1) && progress.at(-1)! > 0.99);
-
-  await installer.remove([writer]);
-  assert.equal(installer.hasSome([writer]), false);
-  assert.equal(installer.has([decider]), true);
+  await make().install();
+  assert.equal(web.requests.length, 2);
   await fs.rm(dir, { recursive: true });
 });
 
 test('never keeps a damaged model', async (t) => {
   const dir = await temp();
   const web = store(t);
-  const file = model('1');
-  const installer = new Installer({ modelDir: dir, wanted: () => [file], onProgress: () => {}, onFile: () => {} });
+  const installer = new Installer({ modelDir: dir, files: [model('1')], onProgress: () => {} });
   web.corrupt = '1';
   await assert.rejects(installer.install());
-  assert.equal(installer.hasSome([file]), false);
+  assert.deepEqual(await fs.readdir(dir), []);
   web.corrupt = '';
   await installer.install();
-  assert.equal(installer.has([file]), true);
+  assert.equal(installer.isComplete, true);
   await fs.rm(dir, { recursive: true });
 });
 
-/** Speaks like llama-server: always picks the second option, and describes slowly when there is a `slow` file. */
+/** Speaks like llama-server: always picks the second option, and writes down what it is asked to describe. */
 const FAKE_ENGINE = `#!/usr/bin/env node
 const fs = require('fs'), path = require('path'), http = require('http');
 const arg = (n) => process.argv[process.argv.indexOf(n) + 1];
-fs.appendFileSync(path.join(__dirname, 'started'), path.basename(arg('-m')) + '\\n');
 http.createServer((req, res) => {
   const send = (o) => res.end(JSON.stringify(o));
   if (req.url === '/health') return send({});
   if (req.url === '/props') return send({ media_marker: '<m>' });
-  req.resume().on('end', () => {
+  let body = '';
+  req.on('data', (d) => (body += d)).on('end', () => {
     if (req.url === '/completion') return send({ completion_probabilities: [{ top_logprobs: [{ token: 'B', logprob: -0.01 }] }] });
-    fs.appendFileSync(path.join(__dirname, 'asked'), 'x');
-    const answer = () => send({ choices: [{ message: { content: 'Una casa.' } }] });
-    const slow = () => (fs.existsSync(path.join(__dirname, 'slow')) ? setTimeout(slow, 20) : answer());
-    slow();
+    const [system, user] = JSON.parse(body).messages;
+    fs.appendFileSync(path.join(__dirname, 'asked'), JSON.stringify([system.content, user.content[1].text]) + '\\n');
+    send({ choices: [{ message: { content: 'Una casa.' } }] });
   });
 }).listen(Number(arg('--port')), '127.0.0.1');
 `;
 
-test('descriptions can be turned off, even while one is being written', { skip: process.platform === 'win32' }, async (t) => {
-  const errors = t.mock.method(console, 'error', () => {});
+test('descriptions: only if wanted, once the game is closed, and again when what is known changes', { skip: process.platform === 'win32' }, async (t) => {
   const dir = await temp();
   await fs.writeFile(path.join(dir, 'llama-server'), FAKE_ENGINE, { mode: 0o755 });
   const shots = path.join(dir, 'game', 'screenshots');
   await fs.mkdir(shots, { recursive: true });
-  const picture = (name: string, colour: string) =>
-    sharp({ create: { width: 320, height: 200, channels: 3, background: colour } }).png().toFile(path.join(shots, name));
-  await picture('2026-01-02_03.04.05.png', '#345');
+  await sharp({ create: { width: 320, height: 200, channels: 3, background: '#345' } }).png().toFile(path.join(shots, '2026-01-02_03.04.05.png'));
 
   const library = new Library(path.join(dir, 'library.json'));
   let captions = false;
   const pipeline = new Pipeline({
     library,
     worlds: new Worlds(path.join(dir, 'worlds.json')),
-    installer: { has: () => true },
+    installer: { isComplete: true },
     binDir: dir,
     modelDir: dir,
     thumbDir: path.join(dir, 'thumbs'),
@@ -159,41 +137,43 @@ test('descriptions can be turned off, even while one is being written', { skip: 
   });
   // Also when something fails: a forgotten engine would keep the whole test run from ending.
   t.after(() => pipeline.stop());
-  const started = async () => (await fs.readFile(path.join(dir, 'started'), 'utf8')).trim().split('\n');
-  const mine = () => library.all().filter((e) => e.path.startsWith(shots));
+  const asked = async () => (await fs.readFile(path.join(dir, 'asked'), 'utf8').catch(() => '')).split('\n').filter(Boolean).map((l) => JSON.parse(l) as [string, string]);
+  const mine = () => library.all().find((e) => e.path.startsWith(shots))!;
   const idle = () => !pipeline.busy && !pipeline.pending;
 
-  // Off: it is tagged, and the describing model is never even loaded.
   pipeline.scan();
-  await until(() => mine().length === 1 && mine()[0].tags !== undefined && idle());
-  assert.equal(mine()[0].caption, undefined);
-  assert.ok(!(await started()).includes(WRITER_FILES[0].name));
+  await until(() => mine()?.finds !== undefined && idle());
+  assert.equal(mine().caption, undefined);
+  assert.deepEqual(await asked(), []);
 
-  // On: the pictures that were waiting get theirs.
+  // While somebody plays, the computer is theirs.
   captions = true;
+  pipeline.gameSince = 1;
   pipeline.kick();
-  await until(() => mine()[0].caption !== undefined && idle());
-  assert.equal(mine()[0].caption, 'Una casa.');
+  await wait(300);
+  assert.equal(mine().caption, undefined);
+  pipeline.gameSince = null;
+  pipeline.kick();
+  await until(() => mine().caption !== undefined && idle());
+  assert.equal(mine().caption, 'Una casa.');
+  assert.match((await asked())[0][0], /Minecraft/);
 
-  // Off in the middle of one: it is not an error, and nothing is left half done.
-  await fs.writeFile(path.join(dir, 'slow'), '');
-  await picture('2026-01-02_03.04.06.png', '#543');
-  pipeline.scan();
-  const asked = () => fs.readFile(path.join(dir, 'asked'), 'utf8').then((x) => x.length);
-  while ((await asked()) < 2) await wait(20);
-  captions = false;
-  pipeline.stopWriter();
+  // Once is enough, until its owner says what it really is.
+  pipeline.kick();
+  await wait(200);
+  assert.equal((await asked()).length, 1);
+  library.edit(mine().id, { structure: 'igloo', found: ['polar_bear'] });
+  pipeline.kick();
+  while ((await asked()).length < 2) await wait(20);
   await until(idle);
-  assert.equal(errors.mock.callCount(), 0);
-  assert.equal(mine().filter((e) => e.caption).length, 1);
+  assert.match((await asked())[1][1], /la estructura es: Iglú; se ve: Oso polar/);
 
-  // And on again.
-  await fs.rm(path.join(dir, 'slow'));
-  captions = true;
+  // The ones from before 0.7 are written again.
+  library.patch(mine().id, { caption: 'Un mundo de bloques.', captioned: true });
   pipeline.kick();
-  await until(() => mine().every((e) => e.caption) && idle());
+  await until(() => mine().caption === 'Una casa.' && idle());
   pipeline.stop();
-  await wait(500);
+  await wait(300);
   await fs.rm(dir, { recursive: true });
 });
 
@@ -208,7 +188,7 @@ test('ores and mobs wait for the game to close', { skip: process.platform === 'w
   const pipeline = new Pipeline({
     library,
     worlds: new Worlds(path.join(dir, 'worlds.json')),
-    installer: { has: () => true },
+    installer: { isComplete: true },
     binDir: dir,
     modelDir: dir,
     thumbDir: path.join(dir, 'thumbs'),

@@ -53,6 +53,23 @@ body {
   color: var(--text);
   -webkit-tap-highlight-color: transparent;
 }
+/* Pressing something twice must not select it. What people may want to copy says so with `copyable`. */
+body,
+dialog {
+  -webkit-user-select: none;
+  user-select: none;
+}
+input,
+textarea,
+[role='alert'],
+.copyable {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.copyable :is(button, .btn, .logo) {
+  -webkit-user-select: none;
+  user-select: none;
+}
 
 h1,
 h2,

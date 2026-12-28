@@ -109,6 +109,7 @@ const STRINGS = {
   saveFailed: ['No se ha guardado: {e}', 'Not saved: {e}'],
   showFile: ['Ver el archivo', 'Show the file'],
   download: ['Descargar', 'Download'],
+  sendPicture: ['Guardar o enviar…', 'Save or send…'],
   remove: ['Quitar de MineLens', 'Remove from MineLens'],
   removeYes: ['Sí, quitarla', 'Yes, remove it'],
   removeNote: ['El PNG original se queda en tu carpeta de Minecraft.', 'The original PNG stays in your Minecraft folder.'],
@@ -144,7 +145,6 @@ const STRINGS = {
   biomesNeedSeed: ['Pon la seed de este mundo para ver los biomas', 'Add this world’s seed to see its biomes'],
   otherShots: ['Otras capturas', 'Other screenshots'],
   shotsNear: ['{n} capturas cerca de {c}', '{n} screenshots near {c}'],
-  openChunkbase: ['Abrir la seed en Chunkbase', 'Open the seed in Chunkbase'],
 
   // Worlds
   joinWorld: ['Unirme con una invitación', 'Join with an invitation'],
@@ -159,6 +159,7 @@ const STRINGS = {
   seedHint: ['Escribe /seed en el juego para verla', 'Type /seed in the game to see it'],
   noSeed: ['Sin seed', 'No seed'],
   version: ['Versión con la que se creó', 'Version it was created with'],
+  versionAuto: ['La de tus capturas', 'The one in your screenshots'],
   versionHelp: ['De ella dependen los biomas. Si tienes capturas más antiguas, manda la suya.', 'Biomes depend on it. If you have older screenshots, theirs counts.'],
   fromSaves: ['Copiar de un mundo guardado', 'Copy from a saved world'],
   choose: ['Elegir…', 'Choose…'],
@@ -166,6 +167,36 @@ const STRINGS = {
   deleteWorldNote: ['Las capturas no se borran, solo se quedan sin mundo.', 'The screenshots stay; they just lose their world.'],
   seedCopied: ['Seed copiada', 'Seed copied'],
   copySeed: ['Copiar seed', 'Copy seed'],
+
+  // What has been seen to
+  done: ['Hecho', 'Done'],
+  doneMark: ['Marcar como hecho', 'Mark as done'],
+  doneHelp: ['Por ejemplo, si ya has ido a la estructura o has rescatado al animal', 'For example, when you have been to the structure or rescued the animal'],
+  doneBy: ['por {n}', 'by {n}'],
+  bulkUndone: ['Volver a pendiente', 'Back to pending'],
+  onlyPending: ['Pendientes', 'Pending'],
+  onlyDone: ['Hechas', 'Done'],
+  mapDone: ['Hechos', 'Done'],
+
+  // Two worlds that are one
+  sameTitle: ['¿«{a}» y «{b}» son el mismo mundo?', 'Are “{a}” and “{b}” the same world?'],
+  sameTitleName: ['Tienes «{a}» dos veces', 'You have “{a}” twice'],
+  sameText: ['Parecen el mismo mundo. Si los unes, sus capturas se ven juntas.', 'They look like the same world. If you join them, their screenshots show up together.'],
+  sameAlbum: [
+    'Uno está en un álbum compartido y el otro no. Si los unes, {n} captura tuya entrará en el álbum y la verá {w}.|Uno está en un álbum compartido y el otro no. Si los unes, {n} capturas tuyas entrarán en el álbum y las verá {w}.',
+    'One is in a shared album and the other is not. If you join them, {n} screenshot of yours will go in the album, where {w} will see it.|One is in a shared album and the other is not. If you join them, {n} screenshots of yours will go in the album, where {w} will see them.',
+  ],
+  sameYes: ['Unirlos', 'Join them'],
+  sameJoin: ['Unirlos y añadir mis capturas', 'Join them and add my screenshots'],
+  sameNo: ['Son distintos', 'They are different'],
+
+  // First time on a computer
+  welcomeTitle: ['¿Quieres iniciar sesión?', 'Do you want to sign in?'],
+  welcome1: ['Verás tus capturas en el móvil y en la web.', 'You will see your screenshots on your phone and on the web.'],
+  welcome2: ['Podrás compartir un mundo con quien juega contigo.', 'You will be able to share a world with whoever plays with you.'],
+  welcome3: ['Tendrás una copia por si le pasa algo a este ordenador.', 'You will have a copy in case something happens to this computer.'],
+  welcomeSkip: ['Seguir sin cuenta', 'Go on without an account'],
+  welcomeLater: ['Sin cuenta todo se queda en este ordenador, y puedes entrar más tarde desde Ajustes.', 'Without one everything stays on this computer, and you can sign in later in Settings.'],
 
   // Sharing
   share: ['Compartir', 'Share'],
@@ -211,9 +242,11 @@ const STRINGS = {
   joinPaste: ['Pega el enlace de invitación', 'Paste the invitation link'],
   joinWhat: ['{n} te invita al álbum de «{w}».', '{n} invites you to the album of “{w}”.'],
   joinWhich: ['¿Cuál de tus mundos es?', 'Which of your worlds is it?'],
-  joinNew: ['Ninguno, añadir «{w}»', 'None, add “{w}”'],
+  joinMatch: ['Es «{w}», que ya tienes con {n} captura|Es «{w}», que ya tienes con {n} capturas', 'It is “{w}”, which you already have with {n} screenshot|It is “{w}”, which you already have with {n} screenshots'],
+  joinOther: ['Es otro de tus mundos', 'It is another of your worlds'],
+  joinNew: ['No lo tengo, añadirlo', 'I do not have it, add it'],
   joinShares: ['Tus capturas de ese mundo entrarán en el álbum.', 'Your screenshots of that world will go in the album.'],
-  joinSharesNew: ['Asigna a este mundo las capturas que quieras añadir.', 'Assign to this world the screenshots you want to add.'],
+  joinSharesNew: ['Entrarán en el álbum las que hagas en ese servidor, y las que asignes a este mundo.', 'The ones you take on that server will go in the album, and the ones you assign to this world.'],
   joinSignIn: ['Entra para ver quién te invita y a qué mundo.', 'Sign in to see who invites you, and to which world.'],
   join: ['Unirme', 'Join'],
   takenBy: ['Captura de {n}', 'Taken by {n}'],
@@ -257,18 +290,18 @@ const STRINGS = {
     'Identifica estructuras y entorno al momento, y minerales, mobs y spawners al cerrar el juego',
     'Identifies structures and surroundings at once, and ores, mobs and spawners when you close the game',
   ],
-  aiWrites: ['Escribe una frase que describe cada captura', 'Writes a sentence describing each screenshot'],
-  aiWriterStays: ['Desactivada. El modelo sigue ocupando {gb} GB.', 'Off. The model still takes up {gb} GB.'],
-  aiWriterGone: ['Desactivada. Al activarla se descargan {gb} GB.', 'Off. Turning it on downloads {gb} GB.'],
   offerTitle: ['¿Quieres una descripción de cada captura?', 'Want a description of each screenshot?'],
   offerText: [
-    'Una segunda IA, {m}, escribe una frase con lo que se ve. Hay que descargar {gb} GB y se ejecuta en tu ordenador. Puedes cambiarlo cuando quieras en Ajustes.',
-    'A second AI, {m}, writes a sentence about what is in it. It is a {gb} GB download and runs on your computer. You can change this in Settings at any time.',
+    '{m}, la IA que ya reconoce las estructuras, puede escribir una frase con lo que se ve. No hay que descargar nada, y trabaja cuando cierras el juego. Puedes cambiarlo cuando quieras en Ajustes.',
+    '{m}, the AI that already recognises the structures, can write a sentence about what is in it. There is nothing to download, and it works once you close the game. You can change this in Settings at any time.',
   ],
-  offerYes: ['Descargar y activar', 'Download and turn on'],
+  offerYes: ['Sí, activarla', 'Yes, turn it on'],
   offerNo: ['Ahora no', 'Not now'],
-  aiWriterDelete: ['Borrar el modelo', 'Delete the model'],
-  aiWriterDeleting: ['Borrando…', 'Deleting…'],
+  setCaptions: ['Describir cada captura', 'Describe each screenshot'],
+  setCaptionsHelp: [
+    'Una frase con lo que se ve, que también sirve para buscar. La escribe al cerrar el juego, y la rehace si corriges la estructura o los mobs.',
+    'A sentence about what is in it, which also helps to search. It is written when you close the game, and again if you correct the structure or the mobs.',
+  ],
   aiReady: ['Lista', 'Ready'],
   aiMissing: ['Falta descargar {gb} GB. Las coordenadas se leen igualmente.', '{gb} GB still to download. Coordinates are read without it.'],
   aiGetting: ['Descargando {gb} GB, solo esta vez: {n} %', 'Downloading {gb} GB, just this once: {n}%'],
@@ -387,6 +420,10 @@ const STRINGS = {
   cookiesText: [
     'Con tu permiso usamos cookies de Google Analytics para saber qué se usa y qué falla en la web. Sin ellas todo funciona igual, y puedes cambiar de opinión cuando quieras.',
     'With your permission we use Google Analytics cookies to learn what is used and what fails on the site. Everything works the same without them, and you can change your mind at any time.',
+  ],
+  cookiesTextSoon: [
+    'Más adelante, y solo con tu permiso, usaremos cookies de Google Analytics para saber qué se usa y qué falla en la web. Ahora no hay ninguna: guardamos tu respuesta para entonces.',
+    'Later on, and only with your permission, we will use Google Analytics cookies to learn what is used and what fails on the site. There are none now: we keep your answer for then.',
   ],
   cookiesMore: ['Qué cookies son', 'Which cookies'],
   cookiesNo: ['Rechazar', 'Refuse'],

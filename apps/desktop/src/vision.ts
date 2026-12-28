@@ -12,8 +12,12 @@ import {
   type Shot,
   STRUCTURES,
   type World,
+  biomeName,
+  biomeOf,
   biomesOf,
   decisionLabel,
+  dimensionOf,
+  findsOf,
   parseSeed,
   seedWeight,
   structureOf,
@@ -232,37 +236,67 @@ export function weighStructure(seen: Decision[], shot: Shot, world?: World): { s
   return sure ? { sure: { value: best.value, p: round(best.p) }, maybe: [] } : { maybe };
 }
 
-/** Answers that say something is absent only tempt the describing model to talk about it. */
-const ABSENT = new Set(['sky:none', 'water:no']);
+/** What the model is told before a picture: without it, it only sees a world of blocks. */
+const DESCRIBE: Record<Lang, { system: string; known: string; ask: string }> = {
+  es: {
+    system:
+      'Eres un experto en Minecraft y escribes los pies de foto del álbum de un jugador. Cada imagen es una captura de pantalla del videojuego Minecraft. Cuenta en tercera persona qué se ve y cómo es el lugar, con los nombres que tienen las cosas en Minecraft. Nombra solo lo que se distingue con claridad. No menciones los textos de la pantalla, la barra de objetos, la mano del jugador ni que es un juego de bloques.',
+    known: 'Datos ya comprobados, usa esos mismos nombres',
+    ask: 'Escribe el pie de foto en español: una sola frase de menos de 20 palabras que empiece directamente por lo principal, sin «En» ni «Se ve».',
+  },
+  en: {
+    system:
+      "You are a Minecraft expert writing the captions of a player's album. Each image is a screenshot of the video game Minecraft. Say in the third person what can be seen and what the place is like, with the names things have in Minecraft. Only name what can be clearly made out. Do not mention the text on screen, the hotbar, the player's hand or that it is a game of blocks.",
+    known: 'Already verified, use those same names',
+    ask: 'Write the caption in English: a single sentence of fewer than 20 words that starts straight with the main thing, without “In” or “There is”.',
+  },
+};
+/** Below this, in the Overworld, neither the sky nor the biome above can be seen. */
+const UNDERGROUND = 50;
 
-/** One sentence, steered by what the other model is sure of so that it contradicts it less. */
-export async function describe(engine: Engine, jpeg: Buffer, shot: Shot, lang: Lang): Promise<string> {
-  const known = Object.entries(shot.tags ?? {})
-    .filter(([key, d]) => !ABSENT.has(`${key}:${d.value}`))
-    .map(([key, d]) =>
-      isStructure(d.value) && key === 'structure' ? STRUCTURES[d.value].name[lang] : decisionLabel(key, d.value, lang),
-    )
-    .map((label) => label.toLowerCase());
-  const hint = known.length ? ` ${lang === 'es' ? 'Pistas' : 'Hints'}: ${known.join(', ')}.` : '';
+/** What is known of a picture, and helps to describe it: the player's word first, then the seed's and the model's. */
+export function knownOf(shot: Shot, lang: Lang, world?: World): string[] {
+  const say = (es: string, en: string) => ({ es, en })[lang];
+  const structure = structureOf(shot);
+  const finds = findsOf(shot);
+  const dimension = dimensionOf(shot);
+  const biome = biomeOf(shot, world);
+  const { scene, sky, place } = Object.fromEntries(Object.entries(shot.tags ?? {}).map(([key, d]) => [key, d.value]));
+  const outside = !dimension || dimension === 'overworld';
+  const covered = scene === 'cave' || scene === 'interior' || (outside && shot.y !== undefined && shot.y < UNDERGROUND);
+  return [
+    structure && `${say('la estructura es', 'the structure is')}: ${STRUCTURES[structure].name[lang]}`,
+    finds.length && `${say('se ve', 'in view')}: ${finds.map((id) => FINDS[id].name[lang]).join(', ')}`,
+    dimension === 'the_nether' && say('está en el Nether', 'it is in the Nether'),
+    dimension === 'the_end' && say('está en el End', 'it is in the End'),
+    scene === 'cave' && say('es una cueva o una mina', 'it is a cave or a mine'),
+    scene === 'interior' && say('es un interior', 'it is indoors'),
+    !covered && biome && `${say('bioma', 'biome')}: ${biomeName(biome, lang)}`,
+    !covered && !biome && place && `${say('entorno', 'surroundings')}: ${decisionLabel('place', place, lang).toLowerCase()}`,
+    !covered && outside && sky && { day: say('es de día', 'it is day'), night: say('es de noche', 'it is night'), sunset: say('atardece o amanece', 'it is sunset or sunrise') }[sky],
+  ].filter((fact) => typeof fact === 'string' && fact !== '') as string[];
+}
+
+/** One sentence about a picture, told what is already known of it. */
+export async function describe(engine: Engine, jpeg: Buffer, shot: Shot, lang: Lang, world?: World): Promise<string> {
+  const { system, known, ask } = DESCRIBE[lang];
+  const facts = knownOf(shot, lang, world);
   const res = await engine.chat({
     messages: [
+      { role: 'system', content: system },
       {
         role: 'user',
         content: [
           { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpeg.toString('base64')}` } },
-          {
-            type: 'text',
-            text:
-              lang === 'es'
-                ? `Escena de un mundo de bloques.${hint} Di en español, en una sola frase de menos de 20 palabras, qué es lo principal que se ve, con sus formas y colores. Ignora los textos y los iconos superpuestos.`
-                : `Scene from a world of blocks.${hint} Say in English, in a single sentence of fewer than 20 words, what the main thing in view is, with its shapes and colours. Ignore overlaid text and icons.`,
-          },
+          { type: 'text', text: facts.length ? `${known}: ${facts.join('; ')}.\n${ask}` : ask },
         ],
       },
     ],
     max_tokens: 70,
     temperature: 0,
+    // Against going round in circles. It only looks back a little, or it would avoid the names that it has just been told.
     repeat_penalty: 1.1,
+    repeat_last_n: 24,
     chat_template_kwargs: { enable_thinking: false },
   });
   return cleanCaption(res.choices[0]?.message.content ?? '');
@@ -271,8 +305,8 @@ export async function describe(engine: Engine, jpeg: Buffer, shot: Shot, lang: L
 export function cleanCaption(raw: string): string {
   let s = raw.replace(/\s+/g, ' ').trim();
   s = s.replace(/^(En (la|esta) (imagen|captura|escena)[^,]*, )?(se (observa|ve|muestra|aprecia)n? )?/i, '').replace(/^(the|this) (image|scene|screenshot) (shows|features|depicts) /i, '');
-  // The small model likes to start by saying it is a world of blocks, which goes without saying.
-  s = s.replace(/^(en )?un mundo de bloques( [a-záéíóúñ]+)?( con|,| que muestra| muestra) /i, '');
+  // That it is a world of blocks goes without saying.
+  s = s.replace(/^(en )?un mundo de bloques( [a-záéíóúñ]+)?( con|,| que muestra| muestra) /i, '').replace(/ (en|de) (un mundo de )?minecraft\b/i, '').replace(/ in (a |the )?(world of )?minecraft( world)?\b/i, '');
   s = s.replace(/^(in )?a (blocky )?world of blocks( with|,| showing| shows)? /i, '');
   const end = s.search(/[.!?](\s|$)/);
   if (end >= 0) s = s.slice(0, end);

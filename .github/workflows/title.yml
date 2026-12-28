@@ -1,0 +1,28 @@
+name: Title
+
+# The title of a pull request becomes the commit on main, and the version of the app comes out of it.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  # The robot that follows Minecraft starts it by hand: what it opens does not start anything by itself.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          node --input-type=module -e '
+            import { TITLE } from "./.github/next-version.mjs";
+            if (TITLE.test(process.env.TITLE)) process.exit(0);
+            console.log("::error::The title has to be like \"feat: mark places as done\" or \"fix(map): …\". See AGENTS.md, Pull requests.");
+            process.exit(1);
+          '

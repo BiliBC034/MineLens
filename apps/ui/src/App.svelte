@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { SharedWorlds, Shot, Status, World } from '@minelens/core';
-  import { MODEL_NAMES, decisionLabel, dimensionOf, findPlaces, hasCoords, worldIdOf } from '@minelens/core';
+  import { MODEL_NAME, decisionLabel, dimensionOf, findPlaces, findsOf, hasCoords, structureOf, worldIdOf } from '@minelens/core';
   import { Capacitor } from '@capacitor/core';
   import type { User } from 'firebase/auth';
   import { SvelteSet } from 'svelte/reactivity';
@@ -14,12 +14,14 @@
   import Legal from './Legal.svelte';
   import MapView from './MapView.svelte';
   import PublicPicture from './PublicPicture.svelte';
+  import SameWorld from './SameWorld.svelte';
   import SelectionBar from './SelectionBar.svelte';
   import Settings from './Settings.svelte';
   import SignIn from './SignIn.svelte';
+  import Welcome from './Welcome.svelte';
   import Structures from './Structures.svelte';
   import Worlds from './Worlds.svelte';
-  import { dimensionName, gigabytes, plain, searchText } from './lib/format.ts';
+  import { dimensionName, plain, searchText } from './lib/format.ts';
   import { view as measure } from './lib/analytics.svelte.ts';
   import { getLang, setLang, t } from './lib/i18n.svelte.ts';
   import { legalPage } from './lib/site.ts';
@@ -48,7 +50,7 @@
   let text = $state('');
   let dimension = $state('');
   let scene = $state('');
-  let only = $state<'' | 'coords' | 'favorite' | 'mine' | 'theirs'>('');
+  let only = $state<'' | 'coords' | 'favorite' | 'pending' | 'done' | 'mine' | 'theirs'>('');
   /** Shared by every section: '' is all of them, '-' those without one. */
   let world = $state('');
   let openId = $state<string | null>(null);
@@ -112,6 +114,9 @@
         (!scene || s.tags?.scene?.value === scene) &&
         (only !== 'coords' || hasCoords(s)) &&
         (only !== 'favorite' || s.favorite) &&
+        (only !== 'done' || s.done) &&
+        // Only what has something to go and see can be pending.
+        (only !== 'pending' || (!s.done && Boolean(structureOf(s) || findsOf(s).length))) &&
         (only !== 'mine' || !s.by) &&
         (only !== 'theirs' || s.by) &&
         words.every((w) => index.get(s.id)!.includes(w)),
@@ -220,6 +225,10 @@
       {/if}
     </header>
 
+    {#if shots !== null}
+      <div class="notice"><SameWorld {worlds} shots={all} {shared} {source} /></div>
+    {/if}
+
     {#if view === 'captures' && all.length}
       <form class="filters" onsubmit={(e) => e.preventDefault()}>
         <label class="search">
@@ -249,6 +258,8 @@
           <option value="">{t('showAll')}</option>
           <option value="coords">{t('onlyCoords')}</option>
           <option value="favorite">{t('onlyFavorites')}</option>
+          <option value="pending">{t('onlyPending')}</option>
+          <option value="done">{t('onlyDone')}</option>
           {#if all.some((s) => s.by)}
             <option value="mine">{t('onlyMine')}</option>
             <option value="theirs">{t('onlyTheirs')}</option>
@@ -259,11 +270,11 @@
     {/if}
 
     <main bind:this={main}>
-      {#if view === 'captures' && status?.writer.offer}
+      {#if view === 'captures' && status?.offerCaptions}
         <aside class="offer" aria-labelledby="offer">
           <div>
             <h2 id="offer">{t('offerTitle')}</h2>
-            <p>{t('offerText', { m: MODEL_NAMES.writer, gb: gigabytes(status.writer.size) })}</p>
+            <p>{t('offerText', { m: MODEL_NAME })}</p>
           </div>
           <button class="btn main" onclick={() => bridge!.setting('captions', true)}>{t('offerYes')}</button>
           <button class="btn" onclick={() => bridge!.setting('captions', false)}>{t('offerNo')}</button>
@@ -300,10 +311,13 @@
     {/if}
   </div>
 
+  {#if status?.welcome}<Welcome />{/if}
+
   {#if joining}
     <Join
       {source}
       {worlds}
+      shots={shots}
       {code}
       onclose={(joined) => {
         joining = false;
@@ -330,7 +344,7 @@
 <style>
   .shell {
     display: grid;
-    grid-template-rows: auto auto 1fr auto;
+    grid-template-rows: auto auto auto 1fr auto;
     height: 100%;
   }
   header {
@@ -385,7 +399,11 @@
   .status.live {
     color: var(--overworld);
   }
+  .notice {
+    grid-row: 2;
+  }
   .filters {
+    grid-row: 3;
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
@@ -405,7 +423,7 @@
   main {
     /* So that what is placed absolutely inside scrolls with it. */
     position: relative;
-    grid-row: 3;
+    grid-row: 4;
     min-height: 0;
     overflow: auto;
   }

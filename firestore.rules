@@ -79,6 +79,17 @@ service cloud.firestore {
             || (gone() && album(aid).owner == request.auth.uid));
         allow delete: if member(aid) && album(aid).owner == request.auth.uid;
       }
+
+      // Any member can say that a picture is done, whoever took it, and put their name to it.
+      match /done/{id} {
+        allow read: if member(aid);
+        allow create, update: if member(aid)
+          && request.resource.data.keys().hasOnly(['id', 'done', 'by', 'at'])
+          && request.resource.data.id == id && request.resource.data.done is bool
+          && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time
+          && exists(/databases/$(database)/documents/albums/$(aid)/shots/$(id));
+        allow delete: if member(aid) && album(aid).owner == request.auth.uid;
+      }
     }
 
     // Whoever knows the code of an invitation can see what it is for. They cannot be listed.
@@ -148,7 +159,7 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.keys().hasOnly([
           'id', 'file', 'takenAt', 'width', 'height', 'x', 'y', 'z', 'facing', 'yaw', 'pitch', 'dimension', 'biome', 'gameVersion',
-          'tags', 'caption', 'note', 'structure', 'target', 'finds', 'found'
+          'tags', 'caption', 'note', 'structure', 'target', 'finds', 'found', 'done'
         ].concat(more))
         && d.id == id
         && d.takenAt is int
@@ -161,6 +172,7 @@ service cloud.firestore {
         && d.get('found', []) is list && d.get('found', []).size() <= 100
         && d.get('tags', {}) is map && d.get('tags', {}).size() <= 20
         && d.get('favorite', false) is bool && d.get('deleted', false) is bool && d.get('private', false) is bool
+        && d.get('done', false) is bool
         && d.get('x', 0) is number && d.get('y', 0) is number && d.get('z', 0) is number
         && d.get('yaw', 0) is number && d.get('pitch', 0) is number
         && d.get('editedAt', 0) is int

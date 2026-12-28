@@ -1,5 +1,5 @@
 import type { Lang } from '@minelens/core';
-import { BEHIND_CLOUDFLARE, ISSUES, type LegalPage, MEASUREMENT_ID, OWNER, canMeasure } from './site.ts';
+import { BEHIND_CLOUDFLARE, ISSUES, type LegalPage, MEASUREMENT_ID, OWNER, asksAboutCookies, canMeasure } from './site.ts';
 
 /** Raise it whenever the texts change in a way that matters to people. */
 const UPDATED = new Date(2026, 11, 27);
@@ -125,9 +125,9 @@ const es = (): Record<LegalPage, LegalText> => {
                 ['firestore…', 'MineLens (Firebase)', 'Necesaria: tener a mano una copia de tus capturas y coordinar las pestañas abiertas', 'Hasta que la borres en Ajustes'],
                 ['firebase-heartbeat-database', 'MineLens (Firebase)', 'Necesaria: diagnóstico técnico de Firebase', 'Hasta que la borres en Ajustes'],
                 ['lang, map-biomes, nickname', 'MineLens', 'Necesarias: recordar tu idioma, cómo ves el mapa y tu nombre en los álbumes', 'Hasta que las borres en Ajustes'],
+                ...(asksAboutCookies ? [['cookies', 'MineLens', 'Necesaria: recordar qué has elegido en el aviso de cookies', '24 meses']] : []),
                 ...(canMeasure
                   ? [
-                      ['cookies', 'MineLens', 'Necesaria: recordar qué has elegido en el aviso de cookies', '24 meses'],
                       [`_ga, _ga_${MEASUREMENT_ID.replace('G-', '')}`, 'Google Analytics', 'De análisis, solo si las aceptas: contar visitas y distinguir una de otra', '13 meses'],
                     ]
                   : []),
@@ -143,12 +143,12 @@ const es = (): Record<LegalPage, LegalText> => {
                 'Si aceptas, usamos Google Analytics para saber cuánta gente visita la web, qué secciones abre y qué descarga. No le enviamos tu nombre, tu correo, tus capturas ni las direcciones de invitaciones o enlaces, y no se usa para publicidad.',
                 'Si no aceptas, no se carga nada de Google Analytics. La app del ordenador y la del móvil no lo llevan.',
               ]
-            : ['Ahora mismo no hay ninguna cookie de análisis ni de publicidad. Si algún día la hay, te lo preguntaremos antes.'],
+            : ['Ahora mismo no hay ninguna cookie de análisis ni de publicidad. El aviso pregunta por las de Google Analytics para cuando las haya: si las rechazas, no se usarán, y cuando empiecen te lo volveremos a preguntar.'],
         },
         {
           title: 'Cambiar de opinión',
           parts: [
-            canMeasure
+            asksAboutCookies
               ? 'Puedes cambiar tu elección aquí debajo cuando quieras. También puedes borrarlo todo desde Ajustes, en «Tus datos», o desde tu navegador.'
               : 'Puedes borrarlo todo desde Ajustes, en «Tus datos», o desde tu navegador.',
           ],
@@ -325,9 +325,9 @@ const en = (): Record<LegalPage, LegalText> => {
                 ['firestore…', 'MineLens (Firebase)', 'Necessary: keeping a copy of your screenshots at hand and coordinating open tabs', 'Until you delete it in Settings'],
                 ['firebase-heartbeat-database', 'MineLens (Firebase)', 'Necessary: technical diagnostics of Firebase', 'Until you delete it in Settings'],
                 ['lang, map-biomes, nickname', 'MineLens', 'Necessary: remembering your language, how you see the map and your name in albums', 'Until you delete them in Settings'],
+                ...(asksAboutCookies ? [['cookies', 'MineLens', 'Necessary: remembering what you chose in the cookie notice', '24 months']] : []),
                 ...(canMeasure
                   ? [
-                      ['cookies', 'MineLens', 'Necessary: remembering what you chose in the cookie notice', '24 months'],
                       [`_ga, _ga_${MEASUREMENT_ID.replace('G-', '')}`, 'Google Analytics', 'Analytics, only if you accept them: counting visits and telling one from another', '13 months'],
                     ]
                   : []),
@@ -343,12 +343,12 @@ const en = (): Record<LegalPage, LegalText> => {
                 'If you accept, we use Google Analytics to know how many people visit the site, which sections they open and what they download. We do not send it your name, your email, your screenshots or the addresses of invitations or links, and it is not used for advertising.',
                 'If you do not accept, nothing of Google Analytics is loaded. The desktop and phone apps do not have it.',
               ]
-            : ['Right now there are no analytics or advertising cookies. If there ever are, we will ask you first.'],
+            : ['Right now there are no analytics or advertising cookies. The notice asks about those of Google Analytics for when there are: if you refuse them they will not be used, and when they start we will ask you again.'],
         },
         {
           title: 'Changing your mind',
           parts: [
-            canMeasure
+            asksAboutCookies
               ? 'You can change your choice below whenever you like. You can also delete everything in Settings, under “Your data”, or from your browser.'
               : 'You can delete everything in Settings, under “Your data”, or from your browser.',
           ],

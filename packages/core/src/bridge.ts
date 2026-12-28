@@ -7,7 +7,7 @@ export interface Settings {
   autostart: boolean;
   openWithGame: boolean;
   notify: boolean;
-  /** Have a second model describe each picture. */
+  /** Write a sentence about each picture. */
   captions: boolean;
   /** Install new versions by itself; if not, the app only says that there is one. */
   autoUpdate: boolean;
@@ -36,17 +36,17 @@ export interface Status {
   unsynced: number;
   error: string;
   folders: string[];
-  /** Whether every model that the settings ask for is here. */
+  /** Whether the model is here. */
   ai: 'missing' | 'downloading' | 'ready';
-  aiCanDecide: boolean;
-  aiCanWrite: boolean;
-  /** The describing model: how much it takes, whether any of it is on this computer, and whether to offer it. */
-  writer: { size: number; onDisk: boolean; offer: boolean };
-  /** 0..1 while the models download. */
+  /** Nobody has said yet whether they want descriptions. */
+  offerCaptions: boolean;
+  /** 0..1 while the model downloads. */
   aiProgress: number;
   /** Bytes being downloaded, or still to download. */
   aiSize: number;
   account: string | null;
+  /** Nobody has said yet whether they want an account. */
+  welcome: boolean;
   settings: Settings;
   version: string;
   platform: 'windows' | 'mac' | 'appimage' | 'deb';
@@ -70,16 +70,20 @@ export interface Bridge extends Sharing {
   albums(): Promise<SharedWorlds>;
   onAlbums(cb: (albums: SharedWorlds) => void): () => void;
   edit(id: string, edit: ShotEdit): Promise<void>;
+  /** Says that some pictures are done, to everybody who shares them. */
+  markDone(shots: Shot[], done: boolean): Promise<void>;
   saveWorld(world: World): Promise<void>;
+  /** Looks at once for what other people have done. */
+  refresh(): Promise<void>;
   localWorlds(): Promise<SavedWorld[]>;
   setting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void>;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
+  /** They would rather go on without one. */
+  skipWelcome(): Promise<void>;
   /** Everything in the cloud and the account. Asks Google who it is first, in the browser. */
   deleteAccount(): Promise<void>;
   installAi(): Promise<void>;
-  /** Deletes the describing model. Only does it while descriptions are off. */
-  removeWriter(): Promise<void>;
   installUpdate(): Promise<void>;
   addFolder(): Promise<void>;
   reveal(id: string): Promise<void>;

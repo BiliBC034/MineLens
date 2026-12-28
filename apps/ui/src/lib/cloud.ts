@@ -1,6 +1,7 @@
 import {
   type Album,
   type AlbumCloud,
+  type Mark,
   type Present,
   type PublicShot,
   type SharedShot,
@@ -10,6 +11,8 @@ import {
   type Write,
   albumChanges,
   cleanAlbum,
+  describeWrites,
+  doneWrites,
   dropWrites,
   fingerprint,
   fromAlbum,
@@ -19,7 +22,10 @@ import {
   ownId,
   putWrites,
   removed,
+  sharedId,
   sharing,
+  withMark,
+  worldIdOf,
 } from '@minelens/core';
 import { firebaseConfig } from '@minelens/core/firebase';
 import { Capacitor } from '@capacitor/core';
@@ -60,6 +66,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { FORGET } from './forget.ts';
+import { forgetSent } from './send.ts';
 import type { Source } from './source.ts';
 import { Zip } from './zip.ts';
 
@@ -77,7 +84,7 @@ const db = initializeFirestore(app, {
 });
 
 if (import.meta.env.VITE_EMULATORS) {
-  connectAuthEmulator(auth, 'http://127.0.0.1:9098');
+  connectAuthEmulator(auth, 'http://127.0.0.1:9098', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', 8089);
 }
 
@@ -89,6 +96,8 @@ if (native) {
 }
 
 async function nativeCredential() {
+  // The tests have nobody to choose an account on the phone, and the emulator believes what it is told.
+  if (import.meta.env.VITE_EMULATORS) return JSON.stringify({ sub: 'phone', email: 'phone@example.com', email_verified: true });
   const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
   const { credential } = await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true });
   if (!credential?.idToken) throw new Error('Google no ha devuelto la credencial.');
@@ -123,6 +132,7 @@ export async function leave() {
 /** Signs out and leaves nothing behind on this device. The rest happens on the way back in, when nothing is in use. */
 export async function forget() {
   await leave();
+  await forgetSent();
   localStorage.setItem(FORGET, '1');
   location.reload();
 }
@@ -228,6 +238,7 @@ const albumCloud = (uid: string): AlbumCloud => ({
   apply,
   read,
   shotsIn: (album, by) => idsOf(`albums/${album}/shots`, by),
+  marksIn: (album) => idsOf(`albums/${album}/done`),
   linksOf: (by) => idsOf('links', by),
   worlds: async () => (await getDocs(collection(db, 'users', uid, 'worlds'))).docs.map((d) => d.data() as World).filter((w) => !w.deleted),
   saveWorld: (w) => saveWorld(uid, w),
@@ -248,6 +259,8 @@ export async function publicShot(code: string): Promise<(PublicShot & { url: str
 interface Open {
   album?: Album;
   shots: CloudShared[];
+  marks: Map<string, Mark>;
+  marksFresh: boolean;
   /** Whether `shots` is what the server has, and not only what this device remembered. */
   fresh: boolean;
   stop: () => void;
@@ -259,6 +272,30 @@ export function cloudSource(uid: string): Source {
   const shots = collection(db, 'users', uid, 'shots');
   const worlds = collection(db, 'users', uid, 'worlds');
   const io = albumCloud(uid);
+  const open = new Map<string, Open>();
+  let myWorlds: World[] = [];
+
+  /** Each album I am in, with the world of mine that it is. Only one, or its pictures would be there twice. */
+  function shared(): { world: World; here: Open; album: Album }[] {
+    const found = new Map<string, { world: World; here: Open; album: Album }>();
+    for (const world of myWorlds) {
+      const here = open.get(world.album ?? '');
+      if (here?.album && !found.has(here.album.id)) found.set(here.album.id, { world, here, album: here.album });
+    }
+    return [...found.values()];
+  }
+  const albumOf = (s: Shot) => (s.private ? undefined : open.get(myWorlds.find((w) => w.id === worldIdOf(s))?.album ?? ''));
+
+  async function markDone(list: Shot[], done: boolean) {
+    // Only what is already in an album can be marked there; the rest takes it along when it goes in.
+    const writes = list.flatMap((s) => {
+      const here = albumOf(s);
+      const id = s.by ? s.id : sharedId(uid, s.id);
+      return here?.album && here.shots.some((x) => x.id === id && !x.deleted) ? doneWrites(here.album.id, id, done, uid) : [];
+    });
+    await apply(writes);
+    await editAll(list.filter((s) => !s.by).map((s): [Shot, ShotEdit] => [s, { done }]));
+  }
 
   async function editAll(edits: [Shot, ShotEdit][]) {
     for (let i = 0; i < edits.length; i += 100) {
@@ -280,20 +317,22 @@ export function cloudSource(uid: string): Source {
     ...sharing(io),
     subscribe(on) {
       let mine: CloudShot[] | undefined;
-      let myWorlds: World[] = [];
       let fresh = false;
       let timer = 0;
-      const open = new Map<string, Open>();
       const keepThumb = (s: { id: string; thumb?: Bytes }) => s.thumb && !thumbs.has(s.id) && thumbs.set(s.id, toUrl(s.thumb));
 
       function show() {
         if (!mine) return;
-        const theirs = myWorlds.flatMap((w) => {
-          const here = open.get(w.album ?? '');
-          const album = here?.album;
-          return album ? here.shots.filter((s) => s.by !== uid && !s.deleted).map(({ thumb: _, at: __, ...s }) => fromAlbum(s, album, w.id)) : [];
+        const theirs = shared().flatMap(({ world, here, album }) =>
+          here.shots
+            .filter((s) => s.by !== uid && !s.deleted)
+            .map(({ thumb: _, at: __, ...s }) => withMark(fromAlbum(s, album, world.id), here.marks.get(s.id), album)),
+        );
+        const own = mine.map(({ thumb: _, ...s }): Shot => {
+          const here = albumOf(s);
+          return here?.album ? withMark(s, here.marks.get(sharedId(uid, s.id)), here.album) : s;
         });
-        on.shots([...mine.map(({ thumb: _, ...s }) => s), ...theirs]);
+        on.shots([...own, ...theirs]);
         on.albums({ me: uid, albums: [...open.values()].flatMap((o) => (o.album ? [o.album] : [])) });
         clearTimeout(timer);
         timer = window.setTimeout(() => void contribute().catch((e) => denied(e) || on.error(String(e))), 1500);
@@ -306,6 +345,15 @@ export function cloudSource(uid: string): Source {
         for (const [album, { shots }] of open) {
           for (const { by, thumb: _, at: __, ...s } of shots) if (by === uid && !s.deleted) present.set(ownId(s.id), { album, print: fingerprint(s) });
         }
+        for (const { world, album } of shared()) if (album.owner === uid) await apply(describeWrites(album, world));
+        // My own pictures keep what the album says about them, even if it ends.
+        const marked = mine.flatMap((s): [Shot, ShotEdit][] => {
+          const here = albumOf(s);
+          // What this device remembers may be older than what the picture itself says.
+          const mark = here?.marksFresh ? here.marks.get(sharedId(uid, s.id)) : undefined;
+          return mark && mark.done !== Boolean(s.done) ? [[s, { done: mark.done }]] : [];
+        });
+        if (marked.length) return editAll(marked);
         const { put, drop } = albumChanges(mine, myWorlds, uid, present);
         await apply(drop.flatMap(({ id, album }) => [...dropWrites(id, album, uid), ...(mine!.some((s) => s.id === id) ? hideWrites(id, uid) : [])]));
         await apply(put.flatMap(({ shot, album }) => {
@@ -315,7 +363,7 @@ export function cloudSource(uid: string): Source {
       }
 
       function listen(id: string) {
-        const here: Open = { shots: [], fresh: false, stop: () => {} };
+        const here: Open = { shots: [], marks: new Map(), marksFresh: false, fresh: false, stop: () => {} };
         open.set(id, here);
         const over = (e: unknown) => {
           here.stop();
@@ -335,6 +383,16 @@ export function cloudSource(uid: string): Source {
               show();
             },
             over,
+          ),
+          onSnapshot(
+            collection(db, 'albums', id, 'done'),
+            (snap) => {
+              here.marks = new Map(snap.docs.map((d) => [d.id, d.data() as Mark]));
+              here.marksFresh ||= !snap.metadata.fromCache;
+              show();
+            },
+            // An album from before there were marks is still an album.
+            () => {},
           ),
         ];
         here.stop = () => stops.forEach((stop) => stop());
@@ -367,6 +425,7 @@ export function cloudSource(uid: string): Source {
         stopWorlds();
         stopShots();
         for (const o of open.values()) o.stop();
+        open.clear();
       };
     },
     thumb: (s) => thumbs.get(s.id) ?? '',
@@ -381,6 +440,7 @@ export function cloudSource(uid: string): Source {
       return url;
     },
     edit: (s, edit) => editAll([[s, edit]]),
+    markDone,
     editAll,
     saveWorld: (w) => saveWorld(uid, w),
   };

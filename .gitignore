@@ -10,3 +10,4 @@ vendor/
 .DS_Store
 apps/desktop/release-old/
 apps/desktop/old-version.json
+test/e2e/.build/

@@ -3,7 +3,7 @@
     DECISIONS,
     type DecisionSpec,
     type FindId,
-    MODEL_NAMES,
+    MODEL_NAME,
     STRUCTURES,
     type Shot,
     type ShotEdit,
@@ -13,7 +13,6 @@
     biomeName,
     biomeOf,
     checkSeed,
-    chunkbaseUrl,
     decisionLabel,
     dimensionOf,
     findsOf,
@@ -26,13 +25,17 @@
     structureOf,
     worldIdOf,
   } from '@minelens/core';
+  import { Capacitor } from '@capacitor/core';
+  import { untrack } from 'svelte';
   import Combo from './Combo.svelte';
+  import DoneButton from './DoneButton.svelte';
   import SharePicture from './SharePicture.svelte';
   import SightIcon from './SightIcon.svelte';
   import WorldPicker from './WorldPicker.svelte';
   import { biomeChoices, findChoices, structureChoices } from './lib/choices.ts';
   import { biomesIn, coordsText, dayText, dimensionName, timeText } from './lib/format.ts';
   import { getLang, t, tx } from './lib/i18n.svelte.ts';
+  import { sendPicture } from './lib/send.ts';
   import { type Source, bridge } from './lib/source.ts';
 
   let {
@@ -78,7 +81,6 @@
   const worldId = $derived(worldIdOf(shot));
   const world = $derived(worlds.find((w) => w.id === worldId));
   const seed = $derived(structure && hasCoords(shot) ? checkSeed(structure, world, dimension, shot.x, shot.z, shot.gameVersion) : undefined);
-  const chunkbase = $derived(world && chunkbaseUrl(world, dimension, shot.x, shot.z));
   const biome = $derived(biomeOf(shot, world));
   const around = $derived(biomesIn(shot, world).filter((b) => b !== biome));
   const found = $derived(findsOf(shot));
@@ -107,14 +109,17 @@
     full = '';
     missing = confirming = placing = false;
     copied = error = '';
-    source.image(shot).then(
+    // Only for another picture: this one changes whenever the AI or another device adds something to it.
+    source.image(untrack(() => shot)).then(
       (url) => current && (full = url),
       () => current && (missing = true),
     );
     return () => (current = false);
   });
+  const savedNote = $derived(shot.note ?? '');
   $effect(() => {
-    note = shot.note ?? '';
+    void id;
+    note = savedNote;
   });
 
   async function edit(change: ShotEdit) {
@@ -129,12 +134,8 @@
   }
 
   function startPlacing() {
-    typed = {
-      x: String(Math.floor(shot.x ?? 0) || ''),
-      y: String(Math.floor(shot.y ?? 0) || ''),
-      z: String(Math.floor(shot.z ?? 0) || ''),
-      dimension: dimension ?? 'overworld',
-    };
+    const block = (v?: number) => (v === undefined ? '' : String(Math.floor(v)));
+    typed = { x: block(shot.x), y: block(shot.y), z: block(shot.z), dimension: dimension ?? 'overworld' };
     placing = true;
   }
 
@@ -143,6 +144,15 @@
     const [x, y, z] = [typed.x, typed.y, typed.z].map(Number);
     await edit({ x, y, z, dimension: typed.dimension });
     placing = false;
+  }
+
+  const native = Capacitor.isNativePlatform();
+  async function send(name: string) {
+    try {
+      await sendPicture(full, name);
+    } catch (e) {
+      error = t('shareFailed', { e: e instanceof Error ? e.message : String(e) });
+    }
   }
 
   async function copy(text: string) {
@@ -165,7 +175,10 @@
   {#if isSight(id)}<SightIcon id={id as SightId} size={24} />{:else if id && id !== 'none'}{@render swatch(id)}{/if}
 {/snippet}
 
-<dialog bind:this={dialog} {onclose} {onkeydown} aria-label={t('shotOf', { d: dayText(shot.takenAt) })}>
+<!-- On the window: the focus is lost when the arrow that had it goes away, on the last picture. -->
+<svelte:window {onkeydown} />
+
+<dialog bind:this={dialog} {onclose} aria-label={t('shotOf', { d: dayText(shot.takenAt) })}>
   <div class="picture">
     <img src={full || source.thumb(shot)} alt={shot.caption ?? ''} class={{ loading: !full && !missing }} />
     {#if hasPrevious}<button class="step left" onclick={() => onstep(-1)} aria-label={t('previous')}>‹</button>{/if}
@@ -185,6 +198,8 @@
       <button class="btn" onclick={() => dialog?.close()}>{t('close')}</button>
     </div>
 
+    {#if structure || found.length || shot.done}<div><DoneButton shots={[shot]} {source} /></div>{/if}
+
     <section class="where" style:--dimension="var(--{dimension}, var(--edge))">
       {#if placing}
         <form onsubmit={place}>
@@ -203,10 +218,10 @@
           </div>
         </form>
       {:else if hasCoords(shot)}
-        <p class="pixel coords">{coordsText(shot)}</p>
+        <p class="pixel coords copyable">{coordsText(shot)}</p>
         <p>{dimension ? dimensionName(dimension) : t('dimensionUnknown')}</p>
         {#if linked}
-          <p class="dim">
+          <p class="dim copyable">
             {t(linked.dimension === 'overworld' ? 'linkedOverworld' : 'linkedNether', { x: linked.x, z: linked.z })}
           </p>
         {/if}
@@ -234,12 +249,12 @@
             {#each [biome, ...around] as id (id)}<li>{@render swatch(id)}{biomeName(id, getLang())}</li>{/each}
           </ul>
         {/if}
-        {#if world}<p>{t('world')}: {world.name}</p>{/if}
+        {#if world}<p class="copyable">{t('world')}: {world.name}</p>{/if}
       </section>
       {#if shot.note}
         <section>
           <h3>{t('noteBy', { n: author })}</h3>
-          <p>{shot.note}</p>
+          <p class="copyable">{shot.note}</p>
         </section>
       {/if}
     {:else}
@@ -264,7 +279,7 @@
               : t('structureByAi', { p: Math.round((shot.tags?.structure?.p ?? 0) * 100) })}
           </p>
           {#if seed}
-            <p class="small ok">{t('seedConfirms', { x: seed.x, z: seed.z })}</p>
+            <p class="small ok copyable">{t('seedConfirms', { x: seed.x, z: seed.z })}</p>
           {:else if seed === null}
             <p class="small bad">{t('seedDenies')}</p>
           {/if}
@@ -305,24 +320,21 @@
         {/if}
 
         <label for="world">{t('world')}</label>
-        <WorldPicker id="world" {worlds} {source} value={worldId ?? ''} onpick={(id) => edit({ worldId: id })} />
-        {#if chunkbase}
-          <p class="small"><a href={chunkbase} target="_blank" rel="noopener">{t('openChunkbase')}</a></p>
-        {/if}
+        {#key id}<WorldPicker id="world" {worlds} {source} value={worldId ?? ''} onpick={(id) => edit({ worldId: id })} />{/key}
       </section>
     {/if}
 
     {#if shot.caption}
       <section>
         <h3>{t('whatYouSee')}</h3>
-        <p>{shot.caption}</p>
+        <p class="copyable">{shot.caption}</p>
         <p class="dim small">{t('autoCaption')}</p>
       </section>
     {/if}
 
     {#if tags.length}
       <section>
-        <h3>{t('decisionsBy', { m: MODEL_NAMES.decider })}</h3>
+        <h3>{t('decisionsBy', { m: MODEL_NAME })}</h3>
         <dl>
           {#each tags as tag (tag.title)}
             <dt>{tag.title}</dt>
@@ -345,10 +357,10 @@
           onchange={() => edit({ note: note.trim() })}
         ></textarea>
       </section>
-      <SharePicture {shot} {world} {source} {signedIn} onedit={edit} />
+      {#key id}<SharePicture {shot} {world} {source} {signedIn} onedit={edit} />{/key}
     {/if}
 
-    <p class="dim small">
+    <p class="dim small copyable">
       {dayText(shot.takenAt)}, {timeText(shot.takenAt)}<br />
       {shot.width} × {shot.height}{shot.gameVersion ? `, Minecraft ${shot.gameVersion}` : ''}
     </p>
@@ -359,7 +371,9 @@
       {#if bridge && !author}
         <button class="btn" onclick={() => bridge!.reveal(shot.id)}>{t('showFile')}</button>
       {:else if full && !bridge}
-        <a class="btn" href={full} download={shot.file.replace(/\.png$/i, '.webp')}>{t('download')}</a>
+        {const name = $derived(shot.file.replace(/\.png$/i, '.webp'))}
+        {#if native}<button class="btn" onclick={() => send(name)}>{t('sendPicture')}</button>
+        {:else}<a class="btn" href={full} download={name}>{t('download')}</a>{/if}
       {/if}
       {#if confirming}
         <button class="btn bad" onclick={() => (edit({ deleted: true }), dialog?.close())}>{t('removeYes')}</button>
