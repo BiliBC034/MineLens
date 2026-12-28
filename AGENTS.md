@@ -84,6 +84,12 @@ Playwright uses the Chrome that is installed. For the other browsers: `npx playw
 
 Older versions of the apps stay installed for a while and read the same database. Add fields; do not rename or remove them, and do not make a rule stricter than what the last versions send.
 
+### App Check
+
+The site (reCAPTCHA Enterprise) and Android (Play Integrity) tell Firebase who they are: `apps/ui/src/lib/app-check.ts`. **It is not enforced, and turning it on for Firestore or Authentication would leave every desktop app without the cloud**, because they cannot prove who they are. Doing it needs a way for the desktop to get a token first, and a while for people to update. What protects people's data is `firestore.rules`.
+
+reCAPTCHA is only loaded when somebody signs in or opens a public link, never for reading the site, and nothing may break when it is blocked. The privacy and cookie policies say all this.
+
 ### Syncing, in short
 
 The last edit of each picture wins (`editedAt`). A world that the computer found by itself has `editedAt: 1`, so it never beats what a person has said. Pictures are identified by their hash and worlds of a server by its address, so signing out and in again duplicates nothing: `test/sync.test.mjs` checks it, and it has to go on being true.
@@ -97,6 +103,8 @@ Every fix comes with a test that failed before it, and every feature with tests 
 - **End to end:** `test/e2e/tour.mjs` is one walk through the app that the web, the phone, Android and the desktop all take. `web.test.mjs`, `desktop.test.mjs` and `android.test.mjs` add what only each of them has.
 
 While building for these tests, `controls.mjs` marks every button, link and field with the file and line it comes from. If one is shown and nobody uses it, the last test fails and names it. The way to fix that is to use it in the tour and check what it does, not to leave it out.
+
+When one of the web tests fails on GitHub, the run keeps a recording: download `traces-…` and open it with `npx playwright-core show-trace`. A test that fails now and then has a cause, in the test or in the app: find it.
 
 Use `eventually` instead of waiting a fixed time. Find things as a person would, by their text or label, with `t('key')`. The AI engine is a fake one that always gives the same answer.
 

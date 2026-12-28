@@ -2,6 +2,7 @@
   import { type PublicShot, biomeName, isSight, sightName } from '@minelens/core';
   import LangSwitch from './LangSwitch.svelte';
   import LegalLinks from './LegalLinks.svelte';
+  import Recaptcha from './Recaptcha.svelte';
   import SightIcon from './SightIcon.svelte';
   import { blocks, dayText, dimensionName } from './lib/format.ts';
   import { getLang, t, tx } from './lib/i18n.svelte.ts';
@@ -53,7 +54,7 @@
   {:else}
     <p class="empty">{t('loading')}</p>
   {/if}
-  <footer><LegalLinks /></footer>
+  <footer><LegalLinks /><Recaptcha /></footer>
 </main>
 
 <style>

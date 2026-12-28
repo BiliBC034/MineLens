@@ -2,6 +2,7 @@
   import { STRUCTURES, type StructureId } from '@minelens/core';
   import LangSwitch from './LangSwitch.svelte';
   import LegalLinks from './LegalLinks.svelte';
+  import Recaptcha from './Recaptcha.svelte';
   import SightIcon from './SightIcon.svelte';
   import { t } from './lib/i18n.svelte.ts';
 
@@ -47,6 +48,7 @@
     </button>
     {#if error}<p class="bad" role="alert">{error}</p>{/if}
     <p class="dim small">{t('signInTerms')} {t('signInPrivacy')}</p>
+    <Recaptcha />
     <div class="small"><LegalLinks /></div>
     {#if full}<LangSwitch />{/if}
   </div>

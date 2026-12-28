@@ -64,8 +64,10 @@
     });
     bridge.onStatus((s) => (status = s));
   } else {
-    void import('./lib/cloud.ts').then(({ auth, cloudSource }) =>
-      auth.onAuthStateChanged((u) => {
+    void import('./lib/cloud.ts').then(({ auth, cloudSource, protect }) =>
+      auth.onAuthStateChanged(async (u) => {
+        if (u) await protect();
+        if (auth.currentUser !== u) return;
         user = u;
         shots = null;
         worlds = [];

@@ -87,7 +87,13 @@ export const usage = { site: new Usage(), app: new Usage(), phone: new Usage() }
 let browser;
 export const openBrowser = async () =>
   (browser ??= await playwright[BROWSER].launch(BROWSER === 'chromium' ? { channel: 'chrome', args: ['--no-sandbox'] } : {}));
-export const closeBrowser = () => browser?.close();
+const open = new Set();
+/** What is still open belongs to a test that has failed: what happened in it is kept, to be looked at afterwards. */
+export async function closeBrowser() {
+  let n = 0;
+  for (const context of open) await context.tracing.stop({ path: path.join(BUILD, `traces/${BROWSER}-${++n}.zip`) }).catch(() => {});
+  await browser?.close();
+}
 
 export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, ...(BROWSER !== 'firefox' && { isMobile: true }) };
 
@@ -139,10 +145,16 @@ export async function visitor(url, options = {}) {
     addEventListener('click', (e) => e.target.closest?.('a[href^="mailto:"]') && e.preventDefault());
   });
   if (BROWSER !== 'chromium') await context.addInitScript(keepDownloads);
+  await context.tracing.start({ screenshots: true, snapshots: true });
+  open.add(context);
   const page = await context.newPage();
   const errors = watch(page);
   if (url) await page.goto(url);
-  return { page, context, errors, close: () => context.close() };
+  const close = async () => {
+    open.delete(context);
+    await context.close();
+  };
+  return { page, context, errors, close };
 }
 
 /**

@@ -68,6 +68,14 @@ jobs:
       - run: npm run test:web
         env:
           E2E_BROWSER: ${{ matrix.browser }}
+      # To see it: npx playwright-core show-trace <file>
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: traces-${{ matrix.browser }}
+          path: test/e2e/.build/traces
+          retention-days: 7
+          if-no-files-found: ignore
 
   desktop:
     strategy:

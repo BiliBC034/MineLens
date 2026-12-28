@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Recaptcha from './Recaptcha.svelte';
   import { t } from './lib/i18n.svelte.ts';
 
   /** Opened by the desktop app in the user's own browser: signs in and hands Google's token back to it. */
@@ -34,6 +35,7 @@
   {#if valid}
     <p>{t(deleting ? 'deleteLinkText' : 'linkText')}</p>
     <button class="btn main" onclick={connect} disabled={busy}>{t(deleting ? 'signInGoogle' : busy ? 'linkBusy' : 'connect')}</button>
+    <Recaptcha />
     <form bind:this={form} method="post" action="http://127.0.0.1:{port}/callback" hidden>
       <input name="state" value={token} />
       <input name="id_token" value={idToken} />

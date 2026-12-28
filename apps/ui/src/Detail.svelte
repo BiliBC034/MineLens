@@ -370,10 +370,11 @@
     <div class="row">
       {#if bridge && !author}
         <button class="btn" onclick={() => bridge!.reveal(shot.id)}>{t('showFile')}</button>
-      {:else if full && !bridge}
+      {:else if !bridge}
+        <!-- From the start, or the buttons after it would move when the picture arrives. -->
         {const name = $derived(shot.file.replace(/\.png$/i, '.webp'))}
-        {#if native}<button class="btn" onclick={() => send(name)}>{t('sendPicture')}</button>
-        {:else}<a class="btn" href={full} download={name}>{t('download')}</a>{/if}
+        {#if native}<button class="btn" onclick={() => send(name)} disabled={!full}>{t('sendPicture')}</button>
+        {:else}<a class="btn" href={full || undefined} aria-disabled={!full} download={name}>{t('download')}</a>{/if}
       {/if}
       {#if confirming}
         <button class="btn bad" onclick={() => (edit({ deleted: true }), dialog?.close())}>{t('removeYes')}</button>

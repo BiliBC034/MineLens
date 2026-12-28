@@ -95,7 +95,8 @@ export async function sharing(app, friend) {
   await press(page, t('cancel'));
   await press(page, t('memberOutWho', { n: 'Bru' }));
   await press(page, t('memberOutYes'));
-  await page.getByText(t('membersCount', { n: 1 })).waitFor();
+  // In the window: behind it, the world says something that sounds the same.
+  await dialog(app).getByText(t('membersCount', { n: 1 }), { exact: true }).waitFor();
   await press(page, t('albumClose'));
   await press(page, t('cancel'));
   await press(page, t('close'));

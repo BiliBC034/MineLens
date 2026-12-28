@@ -115,9 +115,13 @@ test('one’s own pictures: find them, correct them, tick them off, change sever
   await eventually(async () => (await stored(`users/${session.uid}/shots`)).filter((s) => s.worldId === friends).length, 3);
   await page.keyboard.press('Escape');
 
-  // Removing leaves nothing about the picture.
+  // Removing leaves nothing about the picture. Its button does not move when the large picture arrives.
   await open(page, 0);
-  await page.getByRole('button', { name: 'Quitar de MineLens' }).click();
+  const remove = page.getByRole('button', { name: 'Quitar de MineLens' });
+  const place = (await remove.boundingBox()).x;
+  await eventually(() => page.locator('.picture img').evaluate((i) => i.naturalWidth), 1280);
+  assert.equal((await remove.boundingBox()).x, place);
+  await remove.click();
   await page.getByRole('button', { name: 'Sí, quitarla' }).click();
   await eventually(() => cards(page).count(), 4);
   await eventually(async () => Object.keys(await saved(4)).sort(), ['$id', 'deleted', 'editedAt', 'file', 'height', 'id', 'takenAt', 'width']);
@@ -514,6 +518,15 @@ test('every link and button of the public pages goes where it says', async () =>
   }
   await page.getByRole('link', { name: t('sourceCode') }).click();
   await eventually(() => outside.at(-1), 'https://github.com/BiliBC034/MineLens');
+  // What reCAPTCHA asks to be told, which opens apart.
+  await context.route(/policies\.google\.com/, (route) => route.fulfill({ body: 'Google' }));
+  await page.locator('.landing').getByRole('button', { name: t('signIn'), exact: true }).first().click();
+  for (const name of [t('legal_privacidad'), t('recaptchaTerms')]) {
+    const [google] = await Promise.all([page.waitForEvent('popup'), page.locator('dialog p', { hasText: 'reCAPTCHA' }).getByRole('link', { name, exact: true }).click()]);
+    assert.match(google.url(), /^https:\/\/policies\.google\.com\//);
+    await google.close();
+  }
+  await page.locator('dialog[open]').getByRole('button', { name: t('close') }).click();
   for (const n of [0, 1]) {
     await page.locator('.landing').getByRole('button', { name: t('signIn'), exact: true }).nth(n).click();
     await page.locator('dialog[open]').getByRole('button', { name: t('close') }).click();

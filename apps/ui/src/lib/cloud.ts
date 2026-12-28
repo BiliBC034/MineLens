@@ -65,6 +65,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { protect as protectApp } from './app-check.ts';
 import { FORGET } from './forget.ts';
 import { forgetSent } from './send.ts';
 import type { Source } from './source.ts';
@@ -72,6 +73,9 @@ import { Zip } from './zip.ts';
 
 const app = initializeApp(firebaseConfig);
 const native = Capacitor.isNativePlatform();
+
+/** Before anything is asked of the cloud. See `app-check.ts`. */
+export const protect = () => protectApp(app).catch(console.error);
 
 export const auth = initializeAuth(app, {
   persistence: [indexedDBLocalPersistence, browserLocalPersistence],
@@ -112,6 +116,8 @@ function googleProvider() {
 
 /** Signs in and returns Google's own token, which the desktop app needs to open its session. */
 export async function signInWithGoogle(): Promise<string | null> {
+  // Not waited for: a window that opens late is taken for an advertisement. Choosing an account takes longer.
+  void protect();
   if (native) {
     const idToken = await nativeCredential();
     await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
@@ -251,6 +257,7 @@ const albumCloud = (uid: string): AlbumCloud => ({
 
 /** A picture that somebody has made public. Nobody needs an account to see it. */
 export async function publicShot(code: string): Promise<(PublicShot & { url: string }) | null> {
+  await protect();
   const found = await read<Omit<PublicShot, 'data'> & { data: Bytes }>(`links/${code}`);
   return found && { ...fromLink({ ...found, data: new Uint8Array() }), url: toUrl(found.data) };
 }

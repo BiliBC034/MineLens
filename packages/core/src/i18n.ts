@@ -412,6 +412,8 @@ const STRINGS = {
   legal_cookies: ['Cookies', 'Cookies'],
   legal_terminos: ['Términos y aviso legal', 'Terms and legal notice'],
   legalUpdated: ['Actualizado el {d}', 'Updated on {d}'],
+  recaptcha: ['Protegido por reCAPTCHA, de Google:', 'Protected by Google’s reCAPTCHA:'],
+  recaptchaTerms: ['Términos', 'Terms'],
   signInTerms: [
     'Al entrar aceptas los términos, y confirmas que tienes 14 años o el permiso de tu familia.',
     'By signing in you accept the terms, and confirm that you are 14 or have your family’s permission.',
