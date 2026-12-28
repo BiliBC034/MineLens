@@ -395,8 +395,10 @@ export async function phone() {
       pressed.click({ timeout: 0 }).catch(() => {});
       await eventually(async () => what.test(await inFront()), true, String(what));
       const menu = what.source.includes('hooser');
+      // A browser that is still opening would come back to the front by itself.
       if (menu) await shell('input keyevent KEYCODE_BACK');
-      else await start();
+      else await shell(`am force-stop ${(await inFront()).split('/')[0]}`);
+      if (!menu) await start();
       await eventually(async () => (await inFront()).startsWith(PACKAGE), true);
       // Playwright goes on waiting for a page that has opened in the browser.
       if (!menu) await page.reload();
