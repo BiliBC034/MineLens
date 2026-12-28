@@ -305,13 +305,15 @@ export async function newComputer(pictures) {
 
 /** A window that something else covers stops drawing, and then nothing in it can be pressed. */
 const AWAKE = ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
+/** Asking for the keychain of a Mac opens a window that nobody is there to answer. */
+const KEYCHAIN = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
 
 /** `t` is the test: whatever happens in it, no window may stay open, or the run would never end. */
 export async function desktop(t, { home }, lang = 'es') {
   const electron = await playwright._electron.launch({
     // Says where the program is, and downloads it if it is not there yet.
     executablePath: createRequire(import.meta.url)('electron'),
-    args: ['-r', path.join(import.meta.dirname, 'computer.cjs'), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(BUILD, 'app'), `--user-data-dir=${path.join(home, 'data')}`, `--lang=${lang}`, ...AWAKE],
+    args: ['-r', path.join(import.meta.dirname, 'computer.cjs'), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(BUILD, 'app'), `--user-data-dir=${path.join(home, 'data')}`, `--lang=${lang}`, ...AWAKE, ...KEYCHAIN],
     env: {
       ...process.env,
       HOME: home,
