@@ -23,7 +23,7 @@
   const seen = $derived(shot ? [shot.structure, ...(shot.finds ?? [])].filter(isSight) : []);
 </script>
 
-<main>
+<main class="copyable">
   <header>
     <a class="pixel logo" href="./">MineLens</a>
     <LangSwitch short />

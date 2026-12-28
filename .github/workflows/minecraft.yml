@@ -1,7 +1,7 @@
 name: Minecraft
 
 # Follows Minecraft: when a new version comes out, it reads the game's own data, checks our arithmetic against it, and
-# publishes a new version of the app. What it cannot do by itself, or cannot confirm, it leaves in an issue.
+# opens a pull request that, once merged, publishes a new version of the app. What it cannot do by itself, or cannot confirm, it leaves in an issue.
 on:
   schedule:
     - cron: '23 5,17 * * *'
@@ -15,6 +15,9 @@ permissions:
   contents: write
   issues: write
   actions: write
+  pull-requests: write
+  checks: read
+  statuses: read
 
 concurrency:
   group: minecraft
@@ -22,7 +25,8 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The checks of every platform take a while.
+    timeout-minutes: 120
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -58,22 +62,29 @@ jobs:
       - if: steps.update.outputs.publish == 'true'
         run: npm run check && npm test
 
-      - name: Publish a new version of the app
+      - name: Open a pull request, and merge it if every check passes
         if: steps.update.outputs.publish == 'true'
         env:
           MINECRAFT: ${{ steps.check.outputs.version }}
         run: |
           if git diff --quiet; then echo 'No ha cambiado nada.'; exit 0; fi
-          npm version patch --no-git-tag-version --workspaces --include-workspace-root=false > /dev/null
-          tag="v$(node -p "require('./apps/desktop/package.json').version")"
+          branch="minecraft-$MINECRAFT"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add packages apps package-lock.json
-          git commit -m "Minecraft $MINECRAFT"
-          git tag "$tag"
-          git push origin main "$tag"
-          gh workflow run web.yml --ref main
-          gh workflow run apps.yml --ref "$tag"
+          git switch -c "$branch"
+          git add packages
+          git commit -m "feat: Minecraft $MINECRAFT"
+          git push --force origin "$branch"
+          [ -s "$REPORT" ] || echo "Minecraft $MINECRAFT, comprobado contra los datos del propio juego." > "$REPORT"
+          gh pr view "$branch" --json state --jq .state 2> /dev/null | grep -q OPEN ||
+            gh pr create --head "$branch" --base main --title "feat: Minecraft $MINECRAFT" --body-file "$REPORT"
+          # What a robot opens or merges does not start any other workflow, so it does that too.
+          gh workflow run title.yml --ref "$branch"
+          gh workflow run checks.yml --ref "$branch"
+          sleep 30
+          gh pr checks "$branch" --required --watch --interval 30
+          gh pr merge "$branch" --squash --delete-branch
+          gh workflow run main.yml --ref main
 
       - name: Tell what is left for a person
         if: always() && steps.check.outputs.new == 'true' && (failure() || steps.update.outputs.attention == 'true')

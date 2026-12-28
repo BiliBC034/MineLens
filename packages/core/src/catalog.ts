@@ -88,5 +88,5 @@ export function decisionLabel(key: string, value: string, lang: Lang): string {
   return spec && Object.hasOwn(spec.options, value) ? spec.options[value].label[lang] : value;
 }
 
-/** The open models the desktop app runs, by the names their authors gave them. */
-export const MODEL_NAMES = { decider: 'Intern-Decision 2B', writer: 'Qwen3.5 0.8B' };
+/** The open model that the desktop app runs, by the name its authors gave it. */
+export const MODEL_NAME = 'Intern-Decision 2B';

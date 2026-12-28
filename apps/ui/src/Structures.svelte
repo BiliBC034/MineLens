@@ -1,5 +1,6 @@
 <script lang="ts">
   import { FINDS, type Place, STRUCTURES, type SightId, type World, sightName } from '@minelens/core';
+  import DoneButton from './DoneButton.svelte';
   import SightIcon from './SightIcon.svelte';
   import { blocks, dimensionName, shortDay } from './lib/format.ts';
   import { t, tx } from './lib/i18n.svelte.ts';
@@ -54,21 +55,24 @@
         </header>
         <ul>
           {#each g.places as p (p.id)}
-            <li style:--dimension="var(--{p.dimension}, var(--edge))">
+            <li class={{ done: p.shots.some((s) => s.done) }} style:--dimension="var(--{p.dimension}, var(--edge))">
               <button class="thumb" onclick={() => onopen(p.shots[0].id)} aria-label={t('shotOf', { d: shortDay(p.shots[0].takenAt) })}>
                 <img src={source.thumb(p.shots[0])} alt="" loading="lazy" width="160" height="100" />
                 {#if p.shots.length > 1}<span class="pixel" title={t('photos', { n: p.shots.length })}>{p.shots.length}</span>{/if}
               </button>
               <div>
-                <p class="pixel coords">{blocks(p) || t('withoutCoords')}</p>
-                <p class="dim small">
+                <p class="pixel coords copyable">{blocks(p) || t('withoutCoords')}</p>
+                <p class="dim small copyable">
                   {[p.dimension && dimensionName(p.dimension), names.get(p.worldId ?? ''), shortDay(p.shots[0].takenAt)]
                     .filter(Boolean)
                     .join(', ')}
                 </p>
                 {#if p.seed}<p class="small ok">{t('confirmed')}</p>{/if}
               </div>
-              {#if p.x !== undefined}<button class="btn" onclick={() => onmap(p.id)}>{t('seeOnMap')}</button>{/if}
+              <div class="actions">
+                <DoneButton shots={p.shots} {source} short />
+                {#if p.x !== undefined}<button class="btn" onclick={() => onmap(p.id)}>{t('seeOnMap')}</button>{/if}
+              </div>
             </li>
           {/each}
         </ul>
@@ -81,7 +85,8 @@
   .page {
     display: grid;
     gap: 2rem;
-    max-width: 60rem;
+    max-width: 62rem;
+    margin-inline: auto;
     padding: 1rem 1.25rem 3rem;
   }
   .page > select {
@@ -115,6 +120,10 @@
     padding: 0.7rem 0;
     border-bottom: 1px solid var(--line);
   }
+  li.done .thumb,
+  li.done .coords {
+    opacity: 0.55;
+  }
   .thumb {
     position: relative;
     padding: 2px;
@@ -142,6 +151,12 @@
     font-size: 1.1rem;
     line-height: 1.3;
   }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: 0.5rem;
+  }
   .coords {
     padding-left: 0.6rem;
     border-left: 4px solid var(--dimension);
@@ -161,9 +176,9 @@
     li {
       grid-template-columns: 6.5rem 1fr;
     }
-    li .btn {
-      grid-column: 2;
-      justify-self: start;
+    .actions {
+      grid-column: 1 / -1;
+      justify-content: start;
     }
     .coords {
       font-size: 1.35rem;

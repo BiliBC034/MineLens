@@ -5,7 +5,7 @@
   import { dayText } from './lib/format.ts';
   import { getLang, t } from './lib/i18n.svelte.ts';
   import { legalText, updated } from './lib/legal.ts';
-  import { type LegalPage, canMeasure } from './lib/site.ts';
+  import { type LegalPage, asksAboutCookies } from './lib/site.ts';
 
   let { page }: { page: LegalPage } = $props();
   const text = $derived(legalText(page, getLang()));
@@ -27,7 +27,7 @@
   {#each pieces(s) as p, i (i)}{#if p.href}<a href={p.href}>{p.text}</a>{:else if p.strong}<strong>{p.text}</strong>{:else}{p.text}{/if}{/each}
 {/snippet}
 
-<main>
+<main class="copyable">
   <header>
     <a class="pixel logo" href="./">MineLens</a>
     <LangSwitch short />
@@ -63,7 +63,7 @@
         {/each}
       </section>
     {/each}
-    {#if page === 'cookies' && canMeasure}<div class="choice"><CookieChoice /></div>{/if}
+    {#if page === 'cookies' && asksAboutCookies}<div class="choice"><CookieChoice /></div>{/if}
   </article>
   <footer><LegalLinks current={page} /></footer>
 </main>

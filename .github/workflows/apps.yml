@@ -1,9 +1,7 @@
 name: Apps
 
-# Builds the installers. A tag like v0.2.0 also publishes them as a release.
+# Builds the installers. From a tag like v0.2.0, which main.yml makes, it also publishes them as a release.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:

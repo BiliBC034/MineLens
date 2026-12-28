@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type Settings, type Status, MODEL_NAMES } from '@minelens/core';
+  import { type Settings, type Status, MODEL_NAME } from '@minelens/core';
   import type { User } from 'firebase/auth';
   import type { Snippet } from 'svelte';
   import CookieChoice from './CookieChoice.svelte';
@@ -7,7 +7,7 @@
   import LangSwitch from './LangSwitch.svelte';
   import LegalLinks from './LegalLinks.svelte';
   import { webOrigin } from '@minelens/core/firebase';
-  import { canMeasure, onWeb } from './lib/site.ts';
+  import { asksAboutCookies, onWeb } from './lib/site.ts';
   import { gigabytes } from './lib/format.ts';
   import { t } from './lib/i18n.svelte.ts';
   import { bridge } from './lib/source.ts';
@@ -18,7 +18,6 @@
   let connecting = $state(false);
   let error = $state('');
   let removing = $state(false);
-  let deleting = $state(false);
   let appUpdate = $state.raw<Release | null>(null);
   void newerApp().then((r) => (appUpdate = r));
 
@@ -41,15 +40,6 @@
       error = /timeout/.test(String(e)) ? t('connectTimeout') : String(e);
     } finally {
       connecting = false;
-    }
-  }
-
-  async function deleteWriter() {
-    deleting = true;
-    try {
-      await bridge!.removeWriter();
-    } finally {
-      deleting = false;
     }
   }
 
@@ -112,7 +102,7 @@
     {#if account}
       <span class="avatar pixel" aria-hidden="true">{account[0].toUpperCase()}</span>
       <div class="grow">
-        <h3>{account}</h3>
+        <h3 class="copyable">{account}</h3>
         <p class="dim">{bridge ? t('accountOn') : t('accountWeb', { n: count })}</p>
       </div>
       <button class="btn" onclick={() => (bridge ? bridge.disconnect() : leave())}>{t(bridge ? 'disconnect' : 'signOut')}</button>
@@ -143,25 +133,19 @@
   {/each}
 {/snippet}
 
-{#snippet ready()}
-  <span class="ready"><Glyph name="check" size={14} />{t('aiReady')}</span>
-{/snippet}
-
 {#snippet aiBody()}
-  {const writerGb = $derived(gigabytes(status!.writer.size))}
   <div class="line">
     <div class="grow">
-      <h3>{MODEL_NAMES.decider}</h3>
+      <h3>{MODEL_NAME}</h3>
       <p class="dim">{t('aiDecides')}</p>
     </div>
-    {#if status!.aiCanDecide}{@render ready()}{/if}
+    {#if status!.ai === 'ready'}<span class="ready"><Glyph name="check" size={14} />{t('aiReady')}</span>{/if}
   </div>
   <label class="line">
     <span class="grow">
-      <span class="name">{MODEL_NAMES.writer}</span>
-      <span class="dim">{t('aiWrites')}</span>
+      <span class="name">{t('setCaptions')}</span>
+      <span class="dim">{t('setCaptionsHelp')}</span>
     </span>
-    {#if status!.aiCanWrite}{@render ready()}{/if}
     <input
       type="checkbox"
       role="switch"
@@ -169,14 +153,6 @@
       onchange={(e) => bridge!.setting('captions', e.currentTarget.checked)}
     />
   </label>
-  {#if !status!.settings.captions}
-    <div class="line">
-      <p class="grow dim">{t(status!.writer.onDisk ? 'aiWriterStays' : 'aiWriterGone', { gb: writerGb })}</p>
-      {#if status!.writer.onDisk}
-        <button class="btn" onclick={deleteWriter} disabled={deleting}>{t(deleting ? 'aiWriterDeleting' : 'aiWriterDelete')}</button>
-      {/if}
-    </div>
-  {/if}
   {#if status!.ai === 'downloading'}
     <div class="line stack">
       <p>{t('aiGetting', { gb, n: percent })}</p>
@@ -193,7 +169,7 @@
 {/snippet}
 
 {#snippet foldersBody()}
-  {#each status!.folders as f (f)}<p class="line path">{f}</p>{:else}<p class="line dim">{t('noFolders')}</p>{/each}
+  {#each status!.folders as f (f)}<p class="line path copyable">{f}</p>{:else}<p class="line dim">{t('noFolders')}</p>{/each}
   <div class="line"><button class="btn" onclick={() => bridge!.addFolder()}>{t('addFolder')}</button></div>
 {/snippet}
 
@@ -202,7 +178,7 @@
   {const installs = $derived(status!.platform === 'windows' || status!.platform === 'appimage')}
   {const automatic = $derived(installs && status!.settings.autoUpdate)}
   <div class="line">
-    <p class="grow">
+    <p class="grow copyable">
       {#if update.status === 'downloading'}{t('updDownloading', { v: update.version! })}
       {:else if update.status === 'ready'}{t(automatic ? 'updReady' : 'updReadyAsk', { v: update.version! })}
       {:else if update.status === 'available'}{t('updAvailable', { v: update.version! })}
@@ -251,7 +227,7 @@
       </button>
     {/if}
   </div>
-  {#if canMeasure}
+  {#if asksAboutCookies}
     <div class="line stack">
       <h3>{t('cookiesSetting')}</h3>
       <CookieChoice />
@@ -292,7 +268,7 @@
     <div class="grow">
       <p>{t('uninstallHelp')}</p>
       {#if removing && status!.unsynced}<p class="bad">{t('uninstallUnsynced', { n: status!.unsynced })}</p>{/if}
-      {#if status!.platform === 'deb'}<p class="dim small">{t('uninstallDeb')}</p>{/if}
+      {#if status!.platform === 'deb'}<p class="dim small copyable">{t('uninstallDeb')}</p>{/if}
     </div>
     {#if removing}
       <button class="btn" onclick={() => (removing = false)}>{t('cancel')}</button>
@@ -325,6 +301,7 @@
     display: grid;
     gap: 2rem;
     max-width: 58rem;
+    margin-inline: auto;
     padding: 1.75rem 1.25rem 4rem;
   }
   section {

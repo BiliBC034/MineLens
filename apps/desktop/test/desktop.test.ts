@@ -9,7 +9,7 @@ import { Engine } from '../src/engine.ts';
 import { parseCommandLine } from '../src/game.ts';
 import { readNbt } from '../src/nbt.ts';
 import { listSaves, worldFor, worldFromLog } from '../src/saves.ts';
-import { cleanCaption, questionsFor, readOptions, weighStructure } from '../src/vision.ts';
+import { cleanCaption, knownOf, questionsFor, readOptions, weighStructure } from '../src/vision.ts';
 
 test('finds the game folder in real-world command lines', () => {
   const vanilla = String.raw`"C:\Program Files\Java\javaw.exe" -Xmx4G net.minecraft.client.main.Main --username x --accessToken SECRET --gameDir C:\Users\Ana Pi\AppData\Roaming\.minecraft --assetsDir C:\a`;
@@ -176,10 +176,27 @@ test('tidies captions', () => {
   assert.equal(cleanCaption('Un mundo de bloques con torres azules. Y más cosas.'), 'Torres azules.');
   assert.equal(cleanCaption('Se observa una torre, un lago, y un cort'), 'Una torre, un lago.');
   assert.equal(cleanCaption('The image shows a tall tower. It is blue.'), 'A tall tower.');
+  assert.equal(cleanCaption('Un túnel oscuro con arena en un mundo de Minecraft.'), 'Un túnel oscuro con arena.');
+  assert.equal(cleanCaption('A cow by a lake in Minecraft.'), 'A cow by a lake.');
   assert.equal(cleanCaption(''), '');
 });
 
 test('Firestore values survive a round trip', () => {
   const value = { a: 1, b: -12.345, c: 'x', d: true, list: ['a', 'b'], tags: { sky: { value: 'day', p: 0.9 } } };
   assert.deepEqual(decodeFields(encodeFields({ ...value, gone: undefined })), value);
+});
+
+test('the describing model is told what is known, and nothing that cannot be seen', () => {
+  const shot = { id: 'a', file: '', takenAt: 0, width: 0, height: 0 };
+  const said = (value: string) => ({ value, p: 0.9 });
+  assert.deepEqual(knownOf(shot, 'es'), []);
+  assert.deepEqual(knownOf({ ...shot, y: 90, dimension: 'overworld', biome: 'jungle', tags: { structure: said('jungle_pyramid'), sky: said('day'), place: said('forest') } }, 'es'), [
+    'la estructura es: Templo de la jungla',
+    'bioma: Jungla',
+    'es de día',
+  ]);
+  // Deep down there is neither sky nor jungle, whatever is above.
+  assert.deepEqual(knownOf({ ...shot, y: -30, dimension: 'overworld', biome: 'jungle', tags: { sky: said('night') }, finds: [said('diamond_ore')] }, 'en'), ['in view: Diamond ore']);
+  // What its owner says wins.
+  assert.deepEqual(knownOf({ ...shot, dimension: 'the_nether', structure: 'none', found: [], tags: { structure: said('fortress') }, finds: [said('blaze')] }, 'en'), ['it is in the Nether']);
 });

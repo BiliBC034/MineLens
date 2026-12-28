@@ -1,14 +1,14 @@
 <script lang="ts">
   import { answerCookies, mustAsk } from './lib/analytics.svelte.ts';
   import { t } from './lib/i18n.svelte.ts';
-  import { legalUrl } from './lib/site.ts';
+  import { canMeasure, legalUrl } from './lib/site.ts';
 </script>
 
 {#if mustAsk()}
   <section aria-labelledby="cookies-title">
     <div>
       <h2 id="cookies-title">{t('cookiesTitle')}</h2>
-      <p>{t('cookiesText')} <a href={legalUrl('cookies')}>{t('cookiesMore')}</a></p>
+      <p>{t(canMeasure ? 'cookiesText' : 'cookiesTextSoon')} <a href={legalUrl('cookies')}>{t('cookiesMore')}</a></p>
     </div>
     <!-- Same size, same colour, one next to the other: refusing has to be as easy as accepting. -->
     <div class="answers">
@@ -53,6 +53,12 @@
     grid-template-columns: 1fr 1fr;
     gap: 0.6rem;
     flex: 1 0 auto;
+  }
+  /* On a phone the sections are at the bottom, and nobody has to answer to get to them. */
+  @media (max-width: 760px) {
+    section {
+      bottom: calc(72px + env(safe-area-inset-bottom));
+    }
   }
   .btn {
     min-height: 46px;

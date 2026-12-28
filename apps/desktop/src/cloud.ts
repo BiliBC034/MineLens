@@ -1,4 +1,4 @@
-import { EDITABLE, type SharedShot, type Shot, type ShotEdit, type World, type Write, removed } from '@minelens/core';
+import { EDITABLE, type Mark, type SharedShot, type Shot, type ShotEdit, type World, type Write, removed } from '@minelens/core';
 import { firebaseConfig } from '@minelens/core/firebase';
 
 type Value =
@@ -15,6 +15,7 @@ type Fields = Record<string, Value>;
 
 /** One line of an album: a picture, or the mark that one has left. */
 export type AlbumChange = SharedShot & { at: string; thumb?: string };
+export type MarkChange = Mark & { at: string };
 
 export interface Session {
   uid: string;
@@ -191,17 +192,29 @@ export class Cloud {
   }
 
   /** What has changed in an album since the last time, by the server's own clock. */
-  async albumSince(album: string, at: string) {
+  albumSince(album: string, at: string) {
+    return this.since<AlbumChange>(album, 'shots', at);
+  }
+
+  marksSince(album: string, at: string) {
+    return this.since<MarkChange>(album, 'done', at);
+  }
+
+  private async since<T>(album: string, collectionId: 'shots' | 'done', at: string) {
     const rows = await this.query(`albums/${album}`, {
-      from: [{ collectionId: 'shots' }],
+      from: [{ collectionId }],
       where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN', value: { timestampValue: at } } },
       orderBy: [{ field: { fieldPath: 'at' } }],
     });
-    return rows.map((d) => decodeFields(d.fields!) as unknown as AlbumChange);
+    return rows.map((d) => decodeFields(d.fields!) as unknown as T);
   }
 
   async shotsIn(album: string, by?: string) {
     return this.ids(`albums/${album}`, 'shots', by);
+  }
+
+  async marksIn(album: string) {
+    return this.ids(`albums/${album}`, 'done');
   }
 
   async linksOf(uid: string) {

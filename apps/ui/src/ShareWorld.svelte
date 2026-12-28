@@ -22,9 +22,11 @@
   async function run(what: () => Promise<void>, done?: () => void) {
     busy = true;
     error = '';
+    const answered = asking;
     try {
       await what();
-      asking = '';
+      // The list may have changed before this ended, and another question be open by now.
+      if (asking === answered) asking = '';
       done?.();
     } catch (e) {
       error = t('shareFailed', { e: e instanceof Error ? e.message : String(e) });
@@ -38,6 +40,13 @@
     rememberNickname(name);
     void run(() => source.shareWorld($state.snapshot(world), name.trim()));
   }
+
+  // Whoever has just sent the invitation is waiting here for the others to show up.
+  $effect(() => {
+    if (!source.refresh) return;
+    const timer = setInterval(() => world.album && void source.refresh!(), 6000);
+    return () => clearInterval(timer);
+  });
 
   const show = (dialog: HTMLDialogElement) => dialog.showModal();
 </script>

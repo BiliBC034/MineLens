@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanEdit, type Lang, type Shot, takenAtFromName, worldIdOf } from '@minelens/core';
+import { cleanEdit, findsOf, type Lang, type Shot, structureOf, takenAtFromName, worldIdOf } from '@minelens/core';
 import { type Cloud, SignedOutError } from './cloud.ts';
 import { Engine } from './engine.ts';
 import { findScreenshotFolders } from './folders.ts';
 import { cloudCopy, decode, modelViews, readFinishedPng } from './images.ts';
 import type { Installer } from './installer.ts';
 import type { Entry, Library } from './library.ts';
-import { DECIDER_FILES, MODELS, WRITER_FILES } from './models.ts';
+import { MODELS } from './models.ts';
 import { decideAll, describe, findThings, type Views } from './vision.ts';
 import { worldFor } from './saves.ts';
 import type { Worlds } from './worlds.ts';
@@ -19,6 +19,10 @@ const ANALYSIS = 2;
 const SEARCH = 1;
 /** The same for reading the F3 screen and the game's logs. */
 const READER = 4;
+/** The same for the descriptions. */
+const CAPTION = 2;
+/** A description is written from what is known of the picture, so it is written again when somebody corrects that. */
+const captionOf = (e: Entry) => [CAPTION, structureOf(e) ?? '', ...findsOf(e)].join();
 
 export interface PipelineOptions {
   library: Library;
@@ -26,7 +30,7 @@ export interface PipelineOptions {
   language: () => Lang;
   /** Whether the user wants a description of each picture. */
   captions: () => boolean;
-  installer: Pick<Installer, 'has'>;
+  installer: Pick<Installer, 'isComplete'>;
   binDir: string;
   modelDir: string;
   thumbDir: string;
@@ -47,8 +51,7 @@ export class Pipeline {
   gameSince: number | null = null;
 
   private o: PipelineOptions;
-  private decider: Engine;
-  private writer: Engine;
+  private engine: Engine;
   private files = new Map<string, string>();
   private skipped = new Set<string>();
   private watchers = new Map<string, fs.FSWatcher>();
@@ -61,8 +64,7 @@ export class Pipeline {
   constructor(options: PipelineOptions) {
     this.o = options;
     const file = (name: string) => path.join(options.modelDir, name);
-    this.decider = new Engine(options.binDir, file(MODELS.decider.name), file(MODELS.deciderVision.name));
-    this.writer = new Engine(options.binDir, file(MODELS.writer.name), file(MODELS.writerVision.name));
+    this.engine = new Engine(options.binDir, file(MODELS.decider.name), file(MODELS.deciderVision.name));
   }
 
   get folders() {
@@ -208,37 +210,34 @@ export class Pipeline {
     return e.deleted || (this.gameSince !== null && e.takenAt < this.gameSince);
   }
 
-  private needsTags = (e: Entry) => e.analysis !== ANALYSIS && !this.canWait(e) && this.o.installer.has(DECIDER_FILES);
+  private needsTags = (e: Entry) => e.analysis !== ANALYSIS && !this.canWait(e) && this.o.installer.isComplete;
   /** Over half a minute per picture on the processor, so it waits for the game to close. */
   private needsSearch = (e: Entry) =>
-    this.gameSince === null && e.analysis === ANALYSIS && e.searched !== SEARCH && !this.canWait(e) && this.o.installer.has(DECIDER_FILES);
-  private needsCaption = (e: Entry) => !e.captioned && !this.canWait(e) && this.o.captions() && this.o.installer.has(WRITER_FILES);
+    this.gameSince === null && e.analysis === ANALYSIS && e.searched !== SEARCH && !this.canWait(e) && this.o.installer.isComplete;
+  /** Last, because it is told what the other questions have found. */
+  private needsCaption = (e: Entry) =>
+    this.gameSince === null && this.o.captions() && e.searched === SEARCH && e.captioned !== captionOf(e) && !this.canWait(e) && this.o.installer.isComplete;
 
-  /** The decision model goes over every waiting picture first, then Qwen, so that only one is in memory. */
+  /** Every waiting picture gets its first look before any of them gets the next. */
   private async think() {
     const news = (e: Entry) => e.uploaded && { uploaded: 'base' as const };
-    await this.each(this.needsTags, { analysis: ANALYSIS }, this.decider, async (e, views) => {
-      const seen = await decideAll(this.decider, views, e, this.o.worlds.get(worldIdOf(e)));
+    await this.each(this.needsTags, () => ({ analysis: ANALYSIS }), async (e, views) => {
+      const seen = await decideAll(this.engine, views, e, this.o.worlds.get(worldIdOf(e)));
       this.o.library.patch(e.id, { ...seen, analysis: ANALYSIS, ...news(e) });
     });
-    await this.each(this.needsSearch, { searched: SEARCH }, this.decider, async (e, views) => {
-      this.o.library.patch(e.id, { ...(await findThings(this.decider, views, e)), searched: SEARCH, ...news(e) });
+    await this.each(this.needsSearch, () => ({ searched: SEARCH }), async (e, views) => {
+      this.o.library.patch(e.id, { ...(await findThings(this.engine, views, e)), searched: SEARCH, ...news(e) });
     });
-    this.decider.stop();
-    await this.each(this.needsCaption, { captioned: true }, this.writer, async (e, views) => {
-      const caption = await describe(this.writer, views.whole, e, this.o.language());
-      this.o.library.patch(e.id, { caption, captioned: true, ...news(e) });
+    await this.each(this.needsCaption, (e) => ({ captioned: captionOf(e) }), async (e, views) => {
+      const captioned = captionOf(e);
+      const caption = await describe(this.engine, views.whole, e, this.o.language(), this.o.worlds.get(worldIdOf(e)));
+      this.o.library.patch(e.id, { caption, captioned, ...news(e) });
     });
-    this.writer.stop();
-  }
-
-  /** Frees the describing model's file, half way through a picture if need be. */
-  stopWriter() {
-    this.writer.stop();
+    this.engine.stop();
   }
 
   /** `giveUp` is what marks a picture as done when it cannot be. */
-  private async each(needs: (e: Entry) => boolean, giveUp: Partial<Entry>, engine: Engine, work: (e: Entry, views: Views) => Promise<void>) {
+  private async each(needs: (e: Entry) => boolean, giveUp: (e: Entry) => Partial<Entry>, work: (e: Entry, views: Views) => Promise<void>) {
     for (;;) {
       if (this.files.size) {
         await this.importFiles();
@@ -250,12 +249,12 @@ export class Pipeline {
         .sort((a, b) => b.takenAt - a.takenAt)[0];
       if (!next) return;
       this.set('thinking');
-      engine.useGpu = this.gameSince === null;
+      this.engine.useGpu = this.gameSince === null;
       let png: Buffer;
       try {
         png = await readFinishedPng(next.path);
       } catch {
-        this.o.library.patch(next.id, giveUp);
+        this.o.library.patch(next.id, giveUp(next));
         continue;
       }
       try {
@@ -264,13 +263,13 @@ export class Pipeline {
         await work(next, views);
         this.failures.delete(next.id);
       } catch (e) {
-        engine.stop();
+        this.engine.stop();
         // Not a failure: the user turned it off meanwhile.
         if (!needs(next)) return;
         const failures = (this.failures.get(next.id) ?? 0) + 1;
         this.failures.set(next.id, failures);
         // One picture the model chokes on must not block the rest.
-        if (failures >= 3) this.o.library.patch(next.id, giveUp);
+        if (failures >= 3) this.o.library.patch(next.id, giveUp(next));
         throw e;
       }
       this.o.onChange();
@@ -294,8 +293,7 @@ export class Pipeline {
 
     // What other devices changed comes first, so that nothing below writes over it.
     for (const { id, editedAt, ...edit } of await cloud.editsSince(library.lastPull)) {
-      const mine = library.get(id);
-      if (mine && !mine.editPending && (mine.editedAt ?? 0) < editedAt) library.patch(id, { ...cleanEdit(edit), editedAt });
+      library.merge(id, cleanEdit(edit), editedAt);
       library.lastPull = Math.max(library.lastPull, editedAt);
     }
     for (const w of await cloud.worldsSince(worlds.lastPull)) {
@@ -337,8 +335,7 @@ export class Pipeline {
   stop() {
     clearTimeout(this.retry);
     for (const w of this.watchers.values()) w.close();
-    this.decider.close();
-    this.writer.close();
+    this.engine.close();
   }
 }
 

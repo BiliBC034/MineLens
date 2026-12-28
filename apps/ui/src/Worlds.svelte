@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type Place, type SavedWorld, type SharedWorlds, type Shot, OLDER_VERSIONS, VERSIONS, type World, chunkbaseUrl, worldIdOf } from '@minelens/core';
+  import { type Place, type SavedWorld, type SharedWorlds, type Shot, OLDER_VERSIONS, VERSIONS, type World, worldIdOf } from '@minelens/core';
   import ShareWorld from './ShareWorld.svelte';
   import { t } from './lib/i18n.svelte.ts';
   import { type Source, bridge } from './lib/source.ts';
@@ -37,7 +37,7 @@
   const versions = $derived([...new Set([editing?.version, ...VERSIONS, ...OLDER_VERSIONS].filter((v) => v !== undefined))]);
 
   function open(world?: World) {
-    editing = world ? { ...world } : { id: crypto.randomUUID(), name: '', version: VERSIONS[0], editedAt: 0 };
+    editing = world ? { ...world } : { id: crypto.randomUUID(), name: '', editedAt: 0 };
     deleting = false;
     error = '';
     if (bridge && !saves.length) void bridge.localWorlds().then((w) => (saves = w));
@@ -77,19 +77,17 @@
 
   <ul>
     {#each worlds as w (w.id)}
-      {const chunkbase = $derived(chunkbaseUrl(w))}
       <li>
         <div>
-          <h2>{w.name}</h2>
+          <h2 class="copyable">{w.name}</h2>
           <p class="dim small">{summary(w)}</p>
           {#if w.album}<p class="small shared">{others(w) ? t('albumWith', { n: others(w) }) : t('albumAlone')}</p>{/if}
         </div>
-        <p class={['pixel', 'seed', { dim: !w.seed }]}>{w.seed ?? t('noSeed')}</p>
+        <p class={['pixel', 'seed', { dim: !w.seed, copyable: w.seed }]}>{w.seed ?? t('noSeed')}</p>
         <div class="row">
           {#if shared.me}<button class="btn" onclick={() => (sharingId = w.id)}>{t('share')}</button>{/if}
           <button class="btn" onclick={() => open(w)}>{t('edit')}</button>
           {#if w.seed}<button class="btn" onclick={() => copySeed(w)}>{copied === w.id ? t('seedCopied') : t('copySeed')}</button>{/if}
-          {#if chunkbase}<a class="btn" href={chunkbase} target="_blank" rel="noopener">Chunkbase</a>{/if}
         </div>
       </li>
     {/each}
@@ -130,7 +128,8 @@
       </label>
       <label>
         {t('version')}
-        <select bind:value={world.version}>
+        <select value={world.version ?? ''} onchange={(e) => (world.version = e.currentTarget.value || undefined)}>
+          <option value="">{t('versionAuto')}</option>
           {#each versions as v (v)}<option value={v}>{v}</option>{/each}
         </select>
         <span class="dim small">{t('versionHelp')}</span>
@@ -158,7 +157,8 @@
 
 <style>
   .page {
-    max-width: 60rem;
+    max-width: 62rem;
+    margin-inline: auto;
     padding: 1.25rem 1.25rem 3rem;
   }
   .intro {

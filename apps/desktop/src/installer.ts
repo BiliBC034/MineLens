@@ -7,41 +7,35 @@ import { MODEL_FILES, type ModelFile, sizeOf } from './models.ts';
 
 export interface InstallerOptions {
   modelDir: string;
-  /** What should be on this computer, in the order it is needed. It may change while downloading. */
-  wanted: () => ModelFile[];
+  /** What should be on this computer. */
+  files?: ModelFile[];
   /** 0..1 of what this download has to bring. */
   onProgress: (fraction: number) => void;
-  /** One more file is ready to be used. */
-  onFile: () => void;
 }
 
 /** Downloads the open models once. Interrupted downloads resume, and nothing is used before its hash matches. */
 export class Installer {
   private o: InstallerOptions;
+  private files: ModelFile[];
   private running?: Promise<void>;
-  private current?: { file: ModelFile; abort: AbortController };
-  /** What was missing at some point of this download. */
+  /** What was missing when this download began. */
   private batch = new Set<ModelFile>();
 
   constructor(options: InstallerOptions) {
     this.o = options;
+    this.files = options.files ?? MODEL_FILES;
   }
 
   private path(f: ModelFile) {
     return path.join(this.o.modelDir, f.name);
   }
 
-  has(files: ModelFile[]): boolean {
-    return files.every((f) => fs.statSync(this.path(f), { throwIfNoEntry: false })?.size === f.size);
-  }
-
-  /** Whether any of it, finished or not, takes up space. */
-  hasSome(files: ModelFile[]): boolean {
-    return files.some((f) => fs.existsSync(this.path(f)) || fs.existsSync(`${this.path(f)}.part`));
+  private has(f: ModelFile): boolean {
+    return fs.statSync(this.path(f), { throwIfNoEntry: false })?.size === f.size;
   }
 
   get isComplete() {
-    return this.has(this.o.wanted());
+    return this.files.every((f) => this.has(f));
   }
 
   /** Bytes that this download brings, or that one would have to. */
@@ -50,9 +44,16 @@ export class Installer {
   }
 
   private pending(): ModelFile[] {
-    const wanted = this.o.wanted();
-    for (const f of wanted) if (!this.has([f])) this.batch.add(f);
-    return wanted.filter((f) => this.batch.has(f));
+    for (const f of this.files) if (!this.has(f)) this.batch.add(f);
+    return this.files.filter((f) => this.batch.has(f));
+  }
+
+  /** Deletes the models that an older version used and nobody needs any more. */
+  tidy() {
+    const ours = new Set(this.files.flatMap((f) => [f.name, `${f.name}.part`]));
+    for (const name of fs.existsSync(this.o.modelDir) ? fs.readdirSync(this.o.modelDir) : []) {
+      if (!ours.has(name)) fs.rmSync(path.join(this.o.modelDir, name), { force: true });
+    }
   }
 
   install(): Promise<void> {
@@ -63,42 +64,12 @@ export class Installer {
     return this.running;
   }
 
-  /** Call it when `wanted` changes: a download that nobody wants any more stops. */
-  refresh() {
-    if (this.current && !this.o.wanted().includes(this.current.file)) this.current.abort.abort();
-  }
-
-  async remove(files: ModelFile[]) {
-    if (this.current && files.includes(this.current.file)) this.current.abort.abort();
-    for (const f of files) {
-      // Windows takes a moment to let go of a file that has just been in use.
-      for (const p of [this.path(f), `${this.path(f)}.part`]) await fs.promises.rm(p, { force: true, maxRetries: 20, retryDelay: 250 });
-    }
-  }
-
   private async run() {
     fs.mkdirSync(this.o.modelDir, { recursive: true });
-    // Models that an older version used and nobody needs any more.
-    const ours = new Set(MODEL_FILES.flatMap((f) => [f.name, `${f.name}.part`]));
-    for (const name of fs.readdirSync(this.o.modelDir)) if (!ours.has(name)) fs.rmSync(path.join(this.o.modelDir, name));
-
-    for (;;) {
-      const file = this.o.wanted().find((f) => !this.has([f]));
-      if (!file) return;
-      const abort = new AbortController();
-      this.current = { file, abort };
-      try {
-        await this.fetch(file, abort.signal);
-        this.o.onFile();
-      } catch (e) {
-        if (!abort.signal.aborted) throw e;
-      } finally {
-        this.current = undefined;
-      }
-    }
+    for (const f of this.files) if (!this.has(f)) await this.fetch(f);
   }
 
-  private async fetch(f: ModelFile, signal: AbortSignal) {
+  private async fetch(f: ModelFile) {
     const target = this.path(f);
     const part = `${target}.part`;
     const hash = createHash('sha256');
@@ -107,7 +78,7 @@ export class Installer {
     const advance = (n: number) => {
       have += n;
       const all = this.pending();
-      const ready = sizeOf(all.filter((w) => w !== f && this.has([w])));
+      const ready = sizeOf(all.filter((w) => w !== f && this.has(w)));
       const fraction = Math.min(1, (ready + have) / Math.max(sizeOf(all), 1));
       if (Math.abs(fraction - shown) < 0.005) return;
       shown = fraction;
@@ -115,13 +86,13 @@ export class Installer {
     };
 
     if (fs.existsSync(part)) {
-      for await (const chunk of fs.createReadStream(part, { signal })) {
+      for await (const chunk of fs.createReadStream(part)) {
         hash.update(chunk as Buffer);
         have += (chunk as Buffer).length;
       }
     }
     if (have < f.size) {
-      const res = await fetch(f.url, { signal, headers: have ? { range: `bytes=${have}-` } : {} });
+      const res = await fetch(f.url, { headers: have ? { range: `bytes=${have}-` } : {} });
       if (!res.ok || !res.body || (have && res.status !== 206)) throw new Error(`Descarga del modelo: HTTP ${res.status}`);
       advance(0);
       const meter = new Transform({
@@ -131,7 +102,7 @@ export class Installer {
           cb(null, chunk);
         },
       });
-      await pipeline(Readable.fromWeb(res.body as never), meter, fs.createWriteStream(part, { flags: 'a' }), { signal });
+      await pipeline(Readable.fromWeb(res.body as never), meter, fs.createWriteStream(part, { flags: 'a' }));
     }
     if (hash.digest('hex') !== f.sha256) {
       fs.rmSync(part, { force: true });

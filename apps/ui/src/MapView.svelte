@@ -8,7 +8,6 @@
     biomeColour,
     biomeMap,
     biomeName,
-    chunkbaseUrl,
     dimensionOf,
     glimpseOf,
     hasCoords,
@@ -21,6 +20,7 @@
   } from '@minelens/core';
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
+  import DoneButton from './DoneButton.svelte';
   import SightIcon from './SightIcon.svelte';
   import { blocks, coordsText, dimensionName, shortDay } from './lib/format.ts';
   import { BiomeLayer } from './lib/biome-layer.ts';
@@ -70,9 +70,9 @@
   );
   const others = $derived(mine.filter((s) => (dimensionOf(s) ?? 'overworld') === dimension && !structureOf(s) && !findsOf(s).length));
 
-  const hidden = new SvelteSet<SightId | 'shots'>();
+  const hidden = new SvelteSet<SightId | 'shots' | 'done'>();
   const kinds = $derived([...new Set(spots.map((p) => p.what))]);
-  const toggle = (id: SightId | 'shots') => (hidden.has(id) ? hidden.delete(id) : hidden.add(id));
+  const toggle = (id: SightId | 'shots' | 'done') => (hidden.has(id) ? hidden.delete(id) : hidden.add(id));
 
   let width = $state(0);
   let height = $state(0);
@@ -122,9 +122,10 @@
   const sy = (z: number) => (z - cz) / zoom + height / 2;
   const inside = (m: { x: number; y: number }) => m.x > -60 && m.x < width + 60 && m.y > -60 && m.y < height + 60;
 
+  const isDone = (p: Place) => p.shots.some((s) => s.done);
   const icons = $derived(
     spots
-      .filter((p) => !hidden.has(p.what))
+      .filter((p) => !hidden.has(p.what) && !(hidden.has('done') && isDone(p)))
       .map((place) => ({ place, x: sx(place.x), y: sy(place.z) }))
       .filter(inside),
   );
@@ -285,7 +286,6 @@
     else onopen(first.id);
   }
 
-  const chunkbase = $derived(currentWorld && chunkbaseUrl(currentWorld, dimension, cx, cz));
 </script>
 
 {#if placed.length === 0}
@@ -322,7 +322,6 @@
       {:else if currentWorld && seed === null}
         <button class="hint" onclick={onworlds}>{t('biomesNeedSeed')}</button>
       {/if}
-      {#if chunkbase}<a href={chunkbase} target="_blank" rel="noopener">{t('openChunkbase')}</a>{/if}
       <span class="end">
         <button class="btn step" onclick={() => zoomAt(width / 2, height / 2, 2)} aria-label={t('zoomOut')}>−</button>
         <button class="btn step" onclick={() => zoomAt(width / 2, height / 2, 0.5)} aria-label={t('zoomIn')}>+</button>
@@ -340,6 +339,11 @@
       {#if others.length}
         <button class={{ off: hidden.has('shots') }} aria-pressed={!hidden.has('shots')} onclick={() => toggle('shots')}>
           <span class="dot"></span>{t('otherShots')}
+        </button>
+      {/if}
+      {#if spots.some(isDone)}
+        <button class={{ off: hidden.has('done') }} aria-pressed={!hidden.has('done')} onclick={() => toggle('done')}>
+          <span class="badge" aria-hidden="true"></span>{t('mapDone')}
         </button>
       {/if}
     </div>
@@ -387,13 +391,14 @@
 
       {#each icons as { place, x, y } (place.id)}
         <button
-          class={['pin', { on: place.id === selectedId, sure: place.seed }]}
+          class={['pin', { on: place.id === selectedId, sure: place.seed, done: isDone(place) }]}
           style:left="{x}px"
           style:top="{y}px"
           onclick={() => (selectedId = place.id)}
-          aria-label="{tx(sightName(place.what))} {blocks(place)}"
+          aria-label="{tx(sightName(place.what))} {blocks(place)}{isDone(place) ? `, ${t('done')}` : ''}"
         >
           <SightIcon id={place.what} size={34} />
+          {#if isDone(place)}<span class="badge" aria-hidden="true"></span>{/if}
           <span class="tip pixel">{blocks(place)}</span>
         </button>
       {/each}
@@ -416,11 +421,12 @@
             <SightIcon id={selected.what} size={40} />
             <div>
               <h2>{tx(sightName(selected.what))}</h2>
-              <p class="pixel">{blocks(selected)}</p>
+              <p class="pixel copyable">{blocks(selected)}</p>
             </div>
             <button class="btn" onclick={() => (selectedId = null)}>{t('close')}</button>
           </header>
           {#if selected.seed}<p class="small ok">{t('confirmed')}</p>{/if}
+          <DoneButton shots={selected.shots} {source} />
           <div class="strip">
             {#each selected.shots as s (s.id)}
               <button onclick={() => onopen(s.id)} aria-label={t('shotOf', { d: shortDay(s.takenAt) })}>
@@ -492,7 +498,6 @@
     opacity: 0.4;
     text-decoration: line-through;
   }
-  .bar a,
   .bar .hint {
     align-self: center;
     padding: 0;
@@ -500,6 +505,34 @@
     border: 0;
     color: var(--glow);
     text-decoration: underline;
+  }
+  /* A green square with a tick, on what has been seen to. */
+  .badge {
+    position: relative;
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    background: var(--overworld);
+    border: 1px solid var(--bg);
+  }
+  .badge::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 1px;
+    width: 5px;
+    height: 8px;
+    border: solid var(--bg);
+    border-width: 0 2px 2px 0;
+    rotate: 45deg;
+  }
+  .pin .badge {
+    position: absolute;
+    right: -5px;
+    top: -5px;
+  }
+  .pin.done > :global(.icon) {
+    opacity: 0.6;
   }
   .dot {
     width: 20px;

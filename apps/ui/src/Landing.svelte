@@ -82,7 +82,7 @@
   const icons: SightId[] = [...structures, 'spawner', 'diamond_ore', 'redstone_ore', 'emerald_ore', 'creeper', 'pig', 'axolotl', 'blaze'];
 </script>
 
-<div class="landing">
+<div class="landing copyable">
   <header>
     <p class="pixel logo">MineLens</p>
     <LangSwitch short />

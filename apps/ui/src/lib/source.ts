@@ -12,9 +12,13 @@ export interface Source extends Sharing {
   /** The large picture. Reject means it is not available. */
   image(shot: Shot): Promise<string>;
   edit(shot: Shot, edit: ShotEdit): Promise<void>;
+  /** Says that some pictures are done, or not, to everybody who has them. Other people's can be marked too. */
+  markDone(shots: Shot[], done: boolean): Promise<void>;
   /** Many pictures at once. */
   editAll(edits: [Shot, ShotEdit][]): Promise<void>;
   saveWorld(world: World): Promise<void>;
+  /** Where news do not arrive by themselves, goes for them. */
+  refresh?(): Promise<void>;
 }
 
 declare global {
@@ -37,10 +41,12 @@ export function desktopSource(b: Bridge): Source {
     thumb: (s) => `shot://thumb/${s.id}`,
     image: async (s) => `shot://full/${s.id}`,
     edit: (s, edit) => b.edit(s.id, edit),
+    markDone: (shots, done) => b.markDone(shots, done),
     editAll: async (edits) => {
       for (const [s, edit] of edits) await b.edit(s.id, edit);
     },
     saveWorld: (w) => b.saveWorld(w),
+    refresh: () => b.refresh(),
     shareWorld: (w, nickname) => b.shareWorld(w, nickname),
     invitation: (code) => b.invitation(code),
     joinWorld: (code, nickname, worldId) => b.joinWorld(code, nickname, worldId),

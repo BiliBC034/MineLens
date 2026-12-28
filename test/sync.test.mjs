@@ -21,7 +21,7 @@ const { Cloud, SignedOutError, signInWithGoogle } = await import('../apps/deskto
 const { Albums } = await import('../apps/desktop/src/albums.ts');
 const { Library } = await import('../apps/desktop/src/library.ts');
 const { Worlds } = await import('../apps/desktop/src/worlds.ts');
-const { codeIn, inviteUrl, leaveEverything, sharing } = await import('../packages/core/src/index.ts');
+const { codeIn, inviteUrl, leaveEverything, sharing, worldIdFor } = await import('../packages/core/src/index.ts');
 const idToken = (sub) => JSON.stringify({ sub, email: `${sub}@example.com`, email_verified: true });
 
 let ana;
@@ -86,6 +86,7 @@ function computer(session) {
     apply: (w) => cloud.apply(w),
     read: (p) => cloud.read(p),
     shotsIn: (a, by) => cloud.shotsIn(a, by),
+    marksIn: (a) => cloud.marksIn(a),
     linksOf: (uid) => cloud.linksOf(uid),
     worlds: async () => worlds.all(),
     saveWorld: async (w) => worlds.save(w),
@@ -201,6 +202,65 @@ test('several people fill one album, each with their own pictures', async () => 
   assert.deepEqual([a.albums.all(), a.worlds.get('server').album, a.library.all().length], [[], undefined, 3]);
 });
 
+test('either of two people can say that a picture is done, whoever took it', async () => {
+  const [a, b] = await Promise.all(['gala', 'hugo'].map(async (name) => computer(await signInWithGoogle(idToken(name)))));
+  a.worlds.save({ id: 'server', name: 'play.example.org' });
+  await a.take(id(1), { structure: 'igloo' });
+  await a.share.shareWorld(a.worlds.get('server'), 'Gala');
+  await a.sync();
+  await b.share.joinWorld(a.albums.all()[0].code, 'Hugo');
+  await b.sync();
+
+  const theirs = () => b.albums.shots()[0];
+  const mine = () => a.albums.marked(a.library.get(id(1)), a.uid);
+  assert.ok(!theirs().done);
+  await b.albums.mark([theirs()], true, b.cloud);
+  assert.deepEqual([theirs().done, theirs().doneBy], [true, 'Hugo']);
+  await a.sync();
+  assert.deepEqual([mine().done, mine().doneBy, a.library.get(id(1)).done], [true, 'Hugo', true]);
+
+  await a.albums.mark([mine()], false, a.cloud);
+  await a.sync();
+  await b.sync();
+  assert.deepEqual([mine().done, theirs().done], [false, false]);
+
+  // In somebody else's name, or about a picture that is not there, it cannot be done.
+  const album = a.albums.all()[0].id;
+  const mark = (more) => [{ path: `albums/${album}/done/${a.uid}_${id(1)}`, data: { id: `${a.uid}_${id(1)}`, done: true, by: b.uid, ...more }, stamp: true }];
+  await assert.rejects(b.cloud.apply(mark({ by: a.uid })), /403/);
+  await assert.rejects(b.cloud.apply(mark({ note: 'x' })), /403/);
+  await assert.rejects(b.cloud.apply([{ path: `albums/${album}/done/${a.uid}_nope`, data: { id: `${a.uid}_nope`, done: true, by: b.uid }, stamp: true }]), /403/);
+
+  // Without an album it is only mine, and works without the cloud too.
+  await a.take(id(2), { worldId: 'otro' });
+  await a.albums.mark([a.library.get(id(2))], true, null);
+  assert.equal(a.library.get(id(2)).done, true);
+  await a.share.closeWorld(a.albums.all()[0]);
+  await a.sync();
+  assert.deepEqual([await a.cloud.marksIn(album).catch((e) => e.message.slice(0, 3)), mine().done], ['403', false]);
+});
+
+test('a world joined before this computer finds the server is the same world, and its pictures go in the album', async () => {
+  const [a, b] = await Promise.all(['ines', 'joan'].map(async (name) => computer(await signInWithGoogle(idToken(name)))));
+  a.worlds.save({ id: worldIdFor('play.example.org'), name: 'play.example.org', seed: '42', version: '26.4.1' });
+  await a.take(id(1), { worldId: undefined, world: 'play.example.org' });
+  await a.share.shareWorld(a.worlds.all()[0], 'Ines');
+  await a.sync();
+  // Joins from the phone, with nothing yet on the account.
+  await b.share.joinWorld(a.albums.all()[0].code, 'Joan');
+  assert.equal(b.worlds.all()[0].id, worldIdFor('play.example.org'));
+  await b.take(id(2), { worldId: undefined, world: 'play.example.org' });
+  await b.sync();
+  await a.sync();
+  assert.deepEqual([a.seen(), b.seen(), b.worlds.all().length], [['Joan:2'], ['Ines:1'], 1]);
+
+  // The owner corrects the version, and the album says so.
+  a.worlds.save({ ...a.worlds.all()[0], version: '1.20.1' });
+  await a.sync();
+  await b.sync();
+  assert.equal(b.albums.all()[0].version, '1.20.1');
+});
+
 test('a public link shows one picture, and nothing else, until it is withdrawn', async () => {
   const a = computer(await signInWithGoogle(idToken('dani')));
   await a.take(id(1), { structure: 'igloo', note: 'secreto', world: 'mi.servidor' });
@@ -250,4 +310,110 @@ test('deleting the account leaves nothing in the cloud and signs every computer 
   }
   await assert.rejects(new Cloud(session).editsSince(0), SignedOutError);
   assert.equal((await new Cloud(ana).worldsSince(0)).length, 1);
+});
+
+/** The whole desktop app but the window: it imports, uploads and downloads like the real one. The AI is not there. */
+async function app(session, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'minelens-app-'))) {
+  const { Pipeline } = await import('../apps/desktop/src/pipeline.ts');
+  const library = new Library(path.join(dir, 'library.json'));
+  const worlds = new Worlds(path.join(dir, 'worlds.json'));
+  const thumbDir = path.join(dir, 'thumbs');
+  const albums = new Albums(path.join(dir, 'albums.json'), { library, worlds, thumb: (x) => path.join(thumbDir, `${x}.webp`) });
+  const state = { cloud: session && new Cloud(session) };
+  const pipeline = new Pipeline({
+    library, worlds, albums, thumbDir, binDir: dir, modelDir: dir, language: () => 'es', captions: () => false, installer: { has: () => false },
+    gameDirs: () => [path.join(dir, 'game')], cloud: () => state.cloud, onSignedOut: () => {}, onChange: () => {}, onNewShot: () => {},
+  });
+  const settle = async () => {
+    pipeline.kick();
+    do await new Promise((r) => setTimeout(r, 50));
+    while (pipeline.busy || pipeline.running);
+    assert.equal(pipeline.error, '');
+  };
+  return {
+    dir, library, worlds, albums, pipeline, settle,
+    signOut() {
+      state.cloud = null;
+      albums.reset();
+      library.resetSync();
+      worlds.resetSync();
+    },
+    async signIn(next) {
+      state.cloud = new Cloud(next);
+      await settle();
+    },
+  };
+}
+const inCloud = async (session) => {
+  const get = async (what) => ((await (await fetch(`https://firestore.googleapis.com/v1/projects/minelens-f3d7d/databases/(default)/documents/users/${session.uid}/${what}?pageSize=300`, { headers: { authorization: 'Bearer owner' } })).json()).documents ?? []);
+  const [shots, images, worlds] = await Promise.all(['shots', 'images', 'worlds'].map(get));
+  const field = (d, f) => Object.values(d.fields[f] ?? { x: undefined })[0];
+  return { shots: shots.length, images: images.length, worlds: worlds.map((d) => [field(d, 'name'), field(d, 'album') !== undefined]).sort(), notes: shots.map((d) => field(d, 'note')).filter(Boolean) };
+};
+
+test('signing out and in again duplicates nothing, loses nothing, and keeps the album', async (t) => {
+  const { default: sharp } = await import('sharp');
+  const session = await signInWithGoogle(idToken('kira'));
+  const a = await app(null);
+  t.after(() => a.pipeline.stop());
+  const shots = path.join(a.dir, 'game', 'screenshots');
+  fs.mkdirSync(shots, { recursive: true });
+  for (const n of [1, 2, 3]) await sharp({ create: { width: 64, height: 40, channels: 3, background: { r: n * 40, g: 90, b: 20 } } }).png().toFile(path.join(shots, `2026-01-0${n}_10.00.00.png`));
+  a.pipeline.scan();
+  await a.settle();
+  const [first, second] = a.library.all().map((e) => e.id);
+  a.worlds.save({ id: 'mio', name: 'Mi mundo' });
+  a.worlds.save({ id: 'casa', name: 'Casa' });
+  for (const e of a.library.all()) a.library.edit(e.id, { worldId: 'mio' });
+
+  await a.signIn(session);
+  const before = await inCloud(session);
+  assert.deepEqual(before, { shots: 3, images: 3, worlds: [['Casa', false], ['Mi mundo', false]], notes: [] });
+
+  const io = { ...computer(session).io, worlds: async () => a.worlds.all(), saveWorld: async (w) => a.worlds.save(w) };
+  await sharing(io).shareWorld(a.worlds.get('mio'), 'Kira');
+  await a.settle();
+  const album = a.worlds.get('mio').album;
+  assert.equal((await new Cloud(session).shotsIn(album)).length, 3);
+
+  // Out, and something changes on the phone meanwhile.
+  a.library.edit(first, { note: 'del ordenador' });
+  await a.settle();
+  a.signOut();
+  assert.deepEqual([a.library.all().length, a.worlds.all().length, a.albums.all().length], [3, 2, 0]);
+  await new Promise((r) => setTimeout(r, 5));
+  await new Cloud(session).pushEdit(first, { note: 'del móvil', editedAt: Date.now() });
+  await new Cloud(session).pushEdit(second, { note: 'otra del móvil', editedAt: Date.now() });
+
+  for (let i = 0; i < 2; i++) {
+    await a.signIn(session);
+    await a.settle();
+    const now = await inCloud(session);
+    assert.deepEqual([now.shots, now.images, now.worlds], [3, 3, [['Casa', false], ['Mi mundo', true]]]);
+    assert.deepEqual(now.notes.sort(), ['del móvil', 'otra del móvil']);
+    assert.deepEqual([a.library.all().length, a.worlds.all().length, a.worlds.get('mio').album, a.albums.all().length], [3, 2, album, 1]);
+    assert.equal((await new Cloud(session).shotsIn(album)).length, 3);
+    a.signOut();
+  }
+
+  // Another account on the same computer gets the pictures, but not the album of the first; which is still there after.
+  const other = await signInWithGoogle(idToken('leo'));
+  await a.signIn(other);
+  await a.settle();
+  const theirs = await inCloud(other);
+  assert.deepEqual([theirs.shots, theirs.worlds], [3, [['Casa', false], ['Mi mundo', false]]]);
+  a.signOut();
+  await a.signIn(session);
+  await a.settle();
+  assert.deepEqual((await inCloud(session)).worlds, [['Casa', false], ['Mi mundo', true]]);
+  assert.equal(a.worlds.get('mio').album, album);
+
+  // And opening the app again, from what it left on disk.
+  for (const x of [a.library, a.worlds, a.albums]) x.flush();
+  a.pipeline.stop();
+  const again = await app(session, a.dir);
+  t.after(() => again.pipeline.stop());
+  again.pipeline.scan();
+  await again.settle();
+  assert.deepEqual([again.library.all().length, again.worlds.all().length, (await inCloud(session)).shots], [3, 2, 3]);
 });

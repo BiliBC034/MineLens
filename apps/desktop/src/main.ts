@@ -40,7 +40,6 @@ import { cloudCopy } from './images.ts';
 import { Installer } from './installer.ts';
 import { type Entry, Library } from './library.ts';
 import { requestGoogleToken } from './link.ts';
-import { DECIDER_FILES, sizeOf, WRITER_FILES } from './models.ts';
 import { Pipeline, shared } from './pipeline.ts';
 import { listSaves } from './saves.ts';
 import { SHARING } from './sharing.ts';
@@ -69,9 +68,11 @@ const config = new JsonFile(path.join(data, 'config.json'), {
   autostart: true,
   openWithGame: false,
   notify: true,
-  /** null until the user has said whether they want descriptions, which need another model. */
+  /** null until the user has said whether they want descriptions, which take a while. */
   captions: null as boolean | null,
   autoUpdate: true,
+  /** Whether they have been asked about signing in. */
+  welcomed: false,
   language: '' as Settings['language'] | '',
   /** Left by an update that restarts the app: whether to show the window, and until when that matters. */
   restart: { attended: false, until: 0 },
@@ -93,16 +94,12 @@ let downloading = false;
 let aiError = '';
 let quitting = false;
 
-/** The decision model always; the describing one only if it is wanted. */
-const wantedModels = () => (config.data.captions ? [...DECIDER_FILES, ...WRITER_FILES] : DECIDER_FILES);
 const installer = new Installer({
   modelDir: path.join(data, 'models'),
-  wanted: wantedModels,
   onProgress: (fraction) => {
     aiProgress = fraction;
     statusChanged();
   },
-  onFile: () => pipeline.kick(),
 });
 
 const updates = new Updates(
@@ -170,12 +167,11 @@ function status(): Status {
     error: aiError || pipeline.error,
     folders: pipeline.folders,
     ai: installer.isComplete ? 'ready' : downloading ? 'downloading' : 'missing',
-    aiCanDecide: installer.has(DECIDER_FILES),
-    aiCanWrite: captions && installer.has(WRITER_FILES),
-    writer: { size: sizeOf(WRITER_FILES), onDisk: installer.hasSome(WRITER_FILES), offer: config.data.captions === null },
+    offerCaptions: config.data.captions === null,
     aiProgress,
     aiSize: installer.size,
     account: cloud?.session.email ?? null,
+    welcome: !config.data.welcomed && !cloud,
     settings: { autostart, openWithGame, notify, captions, autoUpdate, language: language() },
     version: app.getVersion(),
     platform:
@@ -188,7 +184,7 @@ const visible = (): Shot[] => [
   ...library
     .all()
     .filter((e) => !e.deleted)
-    .map((e) => ({ ...shared(e), ...cleanEdit(e), editedAt: e.editedAt })),
+    .map((e) => albums.marked({ ...shared(e), ...cleanEdit(e), editedAt: e.editedAt }, cloud?.session.uid)),
   ...albums.shots(),
 ];
 const sharedWorlds = (): SharedWorlds => ({ me: cloud?.session.uid ?? '', albums: albums.all() });
@@ -199,6 +195,7 @@ const albumCloud = (c: Cloud): AlbumCloud => ({
   apply: (writes) => c.apply(writes),
   read: (path) => c.read(path),
   shotsIn: (album, by) => c.shotsIn(album, by),
+  marksIn: (album) => c.marksIn(album),
   linksOf: (uid) => c.linksOf(uid),
   worlds: async () => worlds.all(),
   saveWorld: async (w) => worlds.save(w),
@@ -280,16 +277,6 @@ async function installAi() {
   }
 }
 
-function captionsChanged() {
-  installer.refresh();
-  if (config.data.captions) {
-    void installAi();
-    pipeline.kick();
-  } else {
-    pipeline.stopWriter();
-  }
-}
-
 function showWindow(inactive = false) {
   if (window) {
     if (window.isMinimized()) window.restore();
@@ -356,10 +343,22 @@ handle('edit', (id: string, edit: ShotEdit) => {
   library.edit(id, cleanEdit(edit));
   pipeline.kick();
 });
-handle('saveWorld', ({ id, name, seed, version, deleted }: World) => {
-  worlds.save({ id, name, seed, version, deleted, album: worlds.get(id)?.album, editedAt: 0 });
+handle('markDone', async (shots: Shot[], done: boolean) => {
+  await albums.mark(shots, done === true, cloud);
   pipeline.kick();
 });
+handle('skipWelcome', () => {
+  config.data.welcomed = true;
+  config.save();
+  statusChanged();
+});
+handle('saveWorld', ({ id, name, seed, version, deleted, album }: World) => {
+  // Two worlds that become one may hand the album over, but nobody gets into another by saving a world.
+  const known = albums.all().some((a) => a.id === album) ? album : worlds.get(id)?.album;
+  worlds.save({ id, name, seed, version, deleted, album: deleted ? undefined : known, editedAt: 0 });
+  pipeline.kick();
+});
+handle('refresh', () => pipeline.kick());
 handle('localWorlds', () => listSaves(findGameDirs(config.data.gameDirs)));
 handle('setting', (key: keyof Settings, value: Settings[keyof Settings]) => {
   if (key === 'language') {
@@ -369,7 +368,7 @@ handle('setting', (key: keyof Settings, value: Settings[keyof Settings]) => {
   } else if (['autostart', 'openWithGame', 'notify', 'captions', 'autoUpdate'].includes(key)) {
     config.data[key] = value === true;
     if (key === 'autostart') setAutostart(config.data.autostart);
-    if (key === 'captions') captionsChanged();
+    if (key === 'captions') pipeline.kick();
     if (key === 'autoUpdate') updates.check();
   }
   config.save();
@@ -380,6 +379,7 @@ handle('connect', async () => {
   library.resetSync();
   worlds.resetSync();
   cloud = new Cloud(session);
+  config.data.welcomed = true;
   saveSession(session);
   // The window can offer to share from now on.
   albums.emit('change');
@@ -409,12 +409,6 @@ for (const name of SHARING) {
   });
 }
 handle('installAi', () => void installAi());
-handle('removeWriter', async () => {
-  if (config.data.captions) return;
-  pipeline.stopWriter();
-  await installer.remove(WRITER_FILES);
-  statusChanged();
-});
 handle('installUpdate', () => updates.install(true));
 handle('uninstall', leave);
 handle('addFolder', async () => {
@@ -511,6 +505,7 @@ void app.whenReady().then(() => {
   game.start();
   pipeline.scan();
   pipeline.kick();
+  installer.tidy();
   void installAi();
   updates.start();
   // New instances, and changes made on the phone.

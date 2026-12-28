@@ -7,7 +7,6 @@ import {
   biomeMap,
   biomeName,
   checkSeed,
-  chunkbaseUrl,
   cleanEdit,
   findPlaces,
   oldest,
@@ -232,8 +231,6 @@ test('small things that would be annoying to get wrong', () => {
   assert.equal(guessLang(['ca-ES', 'en']), 'es');
   assert.equal(guessLang(['fr-FR']), 'en');
   assert.deepEqual(cleanEdit({ note: 'x', path: '/etc' } as object), { note: 'x' });
-  const url = chunkbaseUrl({ id: 'w', name: 'w', seed: '-1', version: '26.4.1', editedAt: 0 }, 'the_nether', 10.4, -3);
-  assert.equal(url, 'https://www.chunkbase.com/apps/seed-map#seed=-1&platform=java_26_4&dimension=nether&x=10&z=-3&zoom=0.5');
   for (const d of ['overworld', 'the_nether', 'the_end']) for (const b of biomeMap(1n, d, '26.4.1')!.names) assert.notEqual(biomeName(b, 'es'), b);
   // One letter per option, and the model mixes up capitals and small letters.
   for (const group of ['block', 'ore', 'land', 'water', 'people', 'monster'] as const) for (const d of ['overworld', 'the_nether', 'the_end', undefined]) assert.ok(possibleFinds(group, d).length <= 25, group);

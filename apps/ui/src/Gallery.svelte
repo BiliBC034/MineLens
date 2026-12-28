@@ -79,6 +79,7 @@
             height="300"
           />
           {#if s.by}<span class="by">{s.by.name || t('someone')}</span>{/if}
+          {#if s.done}<span class="done" title={t('done')}><span class="sr">{t('done')}</span></span>{/if}
           {#if picked && !s.by}<span class="tick" aria-hidden="true"></span>{/if}
           {#if s.favorite && !picked}<span class="star" aria-label={t('favorite')}>★</span>{/if}
           {#if seen.length}
@@ -132,6 +133,26 @@
   }
   button:hover {
     border-color: var(--glow);
+  }
+  .done {
+    position: absolute;
+    right: 7px;
+    bottom: 7px;
+    width: 24px;
+    height: 24px;
+    background: var(--overworld);
+    border: 1px solid var(--bg);
+  }
+  .done::after {
+    content: '';
+    position: absolute;
+    left: 7px;
+    top: 2px;
+    width: 7px;
+    height: 12px;
+    border: solid var(--bg);
+    border-width: 0 3px 3px 0;
+    rotate: 45deg;
   }
   button.picked {
     border-color: var(--glow);

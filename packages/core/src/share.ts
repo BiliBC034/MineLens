@@ -1,7 +1,7 @@
 import { DECISIONS } from './catalog.ts';
 import type { Shot } from './shot.ts';
 import { biomeOf, dimensionOf, findsOf, structureOf } from './sights.ts';
-import { type World, hash, worldIdOf } from './world.ts';
+import { type World, hash, isPublicServer, worldIdFor, worldIdOf } from './world.ts';
 
 /** A world that several people add their pictures to. */
 export interface Album {
@@ -41,6 +41,13 @@ export interface PublicShot {
   z?: number;
 }
 
+/** Somebody in an album has said that a picture is done, or that it is not after all. Any member can. */
+export interface Mark {
+  id: string;
+  done: boolean;
+  by: string;
+}
+
 /** A picture in an album. */
 export type SharedShot = Omit<Shot, 'by'> & { by: string };
 
@@ -57,6 +64,8 @@ export interface AlbumCloud {
   read<T>(path: string): Promise<T | null>;
   /** Ids of the pictures in an album: everybody's, or one person's. */
   shotsIn(album: string, by?: string): Promise<string[]>;
+  /** Ids of the pictures of an album that have a mark. */
+  marksIn(album: string): Promise<string[]>;
   linksOf(uid: string): Promise<string[]>;
   worlds(): Promise<World[]>;
   saveWorld(world: World): Promise<void>;
@@ -69,7 +78,7 @@ export interface Sharing {
   shareWorld(world: World, nickname: string): Promise<void>;
   /** Asks what an invitation is for. Null when it is no longer valid. */
   invitation(code: string): Promise<Invite | null>;
-  /** `worldId` is the world of mine that it is; without it, a new one is added. */
+  /** `worldId` is the world of mine that it is; without it, a new one is added. The caller has asked which. */
   joinWorld(code: string, nickname: string, worldId?: string): Promise<void>;
   renewInvite(album: Album): Promise<void>;
   /** Me, or somebody else if the album is mine. Their pictures go with them. */
@@ -101,8 +110,8 @@ export const ownId = (shared: string) => shared.slice(shared.indexOf('_') + 1);
 
 /** What the other members get to know about a picture. */
 export function sharedCopy(s: Shot, uid: string): Shot {
-  const { file, takenAt, width, height, x, y, z, facing, yaw, pitch, dimension, biome, gameVersion, target, tags, finds, found, structure, caption, note } = s;
-  return { id: sharedId(uid, s.id), file, takenAt, width, height, x, y, z, facing, yaw, pitch, dimension, biome, gameVersion, target, tags, finds, found, structure, caption, note };
+  const { file, takenAt, width, height, x, y, z, facing, yaw, pitch, dimension, biome, gameVersion, target, tags, finds, found, structure, caption, note, done } = s;
+  return { id: sharedId(uid, s.id), file, takenAt, width, height, x, y, z, facing, yaw, pitch, dimension, biome, gameVersion, target, tags, finds, found, structure, caption, note, done };
 }
 
 const sorted = (v: unknown): unknown =>
@@ -143,7 +152,23 @@ export const putWrites = (shot: Shot, album: string, uid: string, thumb: Uint8Ar
   { path: `users/${uid}/images/${shot.id}`, data: { album }, mask: [['album']] },
 ];
 
-/** A mark stays in its place, so that everyone's computer finds out. */
+/** Tells everybody in an album that a picture is done, or not. `id` is the one it has there. */
+export const doneWrites = (album: string, id: string, done: boolean, uid: string): Write[] => [
+  { path: `albums/${album}/done/${id}`, data: { id, done, by: uid } satisfies Mark, stamp: true },
+];
+
+/** A picture with what the album says about it, which counts more than what its owner wrote. */
+export const withMark = (s: Shot, mark: Mark | undefined, album: Album): Shot =>
+  mark ? { ...s, done: mark.done === true, doneBy: mark.done === true ? (text(album.members[mark.by]) ?? '') : undefined } : s;
+
+/** What has to change in an album for it to call the world what its owner calls it. */
+export function describeWrites(album: Album, world: World): Write[] {
+  const { name, seed, version } = world;
+  if (album.name === name && album.seed === seed && album.version === version) return [];
+  return [{ path: `albums/${album.id}`, data: { name, seed, version, editedAt: Date.now() }, mask: [['name'], ['seed'], ['version'], ['editedAt']] }];
+}
+
+/** It leaves an empty place behind, so that everyone's computer finds out. */
 const markGone = (album: string, id: string): Write => ({
   path: `albums/${album}/shots/${id}`,
   data: { id, by: id.slice(0, id.indexOf('_')), deleted: true },
@@ -187,6 +212,7 @@ function sane(s: Partial<Record<keyof Shot, unknown>>): Omit<Shot, 'id' | 'by'> 
     structure: text(s.structure),
     caption: text(s.caption),
     note: text(s.note),
+    done: s.done === true || undefined,
   };
 }
 
@@ -246,7 +272,10 @@ export function sharing(io: AlbumCloud): Sharing {
       }
       const album = await io.read<Album>(`albums/${found.album}`);
       if (!album) throw new Error('invite');
-      const mine = already ?? worlds.find((w) => w.id === worldId) ?? { id: crypto.randomUUID(), name: album.name, editedAt: 0 };
+      // The address of a server gives the id that every computer will give it, so when mine finds it, it is this one.
+      const server = isPublicServer(album.name) ? worldIdFor(album.name) : '';
+      const id = server && !worlds.some((w) => w.id === server) ? server : crypto.randomUUID();
+      const mine = already ?? worlds.find((w) => w.id === worldId) ?? { id, name: album.name, editedAt: 0 };
       await io.saveWorld({ ...mine, seed: mine.seed ?? album.seed, version: mine.version ?? album.version, album: album.id });
     },
 
@@ -270,6 +299,7 @@ export function sharing(io: AlbumCloud): Sharing {
     async closeWorld(album) {
       const ids = await io.shotsIn(album.id);
       await io.apply(ids.map((id) => ({ path: `albums/${album.id}/shots/${id}`, delete: true })));
+      await io.apply((await io.marksIn(album.id)).map((id) => ({ path: `albums/${album.id}/done/${id}`, delete: true })));
       await io.apply(ids.filter((id) => id.startsWith(`${uid}_`)).flatMap((id) => hideWrites(ownId(id), uid)));
       await io.apply([
         { path: `invites/${album.code}`, delete: true },

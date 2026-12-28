@@ -1,9 +1,9 @@
 import { untrack } from 'svelte';
-import { MEASUREMENT_ID, canMeasure } from './site.ts';
+import { MEASUREMENT_ID, asksAboutCookies, canMeasure } from './site.ts';
 
 const KEY = 'cookies';
-/** Raise it when something new is asked for, and everybody is asked again. */
-const EDITION = 1;
+/** When something new is asked for, everybody is asked again. A yes from before there was anything to accept does not count. */
+const EDITION = canMeasure ? 2 : 1;
 /** As long as Spain's data protection agency considers an answer good for. */
 const VALID_MS = 24 * 30 * 24 * 3600_000;
 const COOKIE_DAYS = 395;
@@ -30,13 +30,13 @@ declare global {
   }
 }
 
-let answer = $state.raw(canMeasure ? stored() : null);
+let answer = $state.raw(asksAboutCookies ? stored() : null);
 let tag: Tag | undefined;
 let page = '';
 
 export const analyticsAllowed = () => answer?.analytics === true;
 /** Nobody has answered yet, or it was too long ago. */
-export const mustAsk = () => canMeasure && !answer;
+export const mustAsk = () => asksAboutCookies && !answer;
 
 export function answerCookies(analytics: boolean) {
   answer = { analytics, at: Date.now(), edition: EDITION };
