@@ -104,6 +104,8 @@ Every fix comes with a test that failed before it, and every feature with tests 
 
 While building for these tests, `controls.mjs` marks every button, link and field with the file and line it comes from. If one is shown and nobody uses it, the last test fails and names it. The way to fix that is to use it in the tour and check what it does, not to leave it out.
 
+When one of the web tests fails on GitHub, the run keeps a recording: download `traces-…` and open it with `npx playwright-core show-trace`. A test that fails now and then has a cause, in the test or in the app: find it.
+
 Use `eventually` instead of waiting a fixed time. Find things as a person would, by their text or label, with `t('key')`. The AI engine is a fake one that always gives the same answer.
 
 ## Pull requests

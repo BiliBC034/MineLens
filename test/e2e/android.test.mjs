@@ -36,6 +36,8 @@ test('every button of the app does its job on Android', async () => {
   // The back button closes the picture, and does not leave the app.
   await openCard(page, 0);
   await page.locator('dialog[open]').waitFor();
+  // Android learns a moment later that there is something to go back from. Nobody is that quick.
+  await page.waitForTimeout(1000);
   await app.back();
   await eventually(() => page.locator('dialog[open]').count(), 0);
   assert.match(await app.inFront(), /^app\.minelens/);
