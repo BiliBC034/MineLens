@@ -1,0 +1,62 @@
+name: Installers
+
+# Builds the desktop installers and tries them: that they start, that an older version updates itself to them, and that
+# they leave nothing behind. Every pull request goes through it, so that none of this fails once there is a version.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            selftest: $p = Start-Process apps/desktop/release/win-unpacked/MineLens.exe -ArgumentList '--self-test' -Wait -PassThru; exit $p.ExitCode
+          - os: macos-latest
+            selftest: apps/desktop/release/mac-arm64/MineLens.app/Contents/MacOS/MineLens --self-test
+          - os: ubuntu-latest
+            selftest: xvfb-run apps/desktop/release/linux-unpacked/minelens --no-sandbox --self-test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      # There is only one when they are going to be published.
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version -w apps/desktop
+      - run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Self-test of the packaged app
+        run: ${{ matrix.selftest }}
+        timeout-minutes: 3
+      - name: An older version updates itself to this one
+        if: runner.os != 'macOS'
+        run: ${{ runner.os == 'Linux' && 'xvfb-run' || '' }} node apps/desktop/scripts/test-update.mjs
+        timeout-minutes: 12
+      - name: Install, use and uninstall it, and look for leftovers
+        run: ${{ runner.os == 'Linux' && 'xvfb-run' || '' }} node apps/desktop/scripts/test-uninstall.mjs
+        timeout-minutes: 6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ runner.os }}
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.exe.blockmap
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+            apps/desktop/release/latest*.yml
+          if-no-files-found: error
+          retention-days: 7

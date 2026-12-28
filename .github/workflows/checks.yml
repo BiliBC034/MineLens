@@ -128,11 +128,14 @@ jobs:
           disable-animations: true
           script: npm run test:android:run
 
+  installers:
+    uses: ./.github/workflows/installers.yml
+
   # The only one that the branch asks for, so that the list above can change.
   all:
     name: All checks
     if: always()
-    needs: [test, web, desktop, android]
+    needs: [test, web, desktop, android, installers]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

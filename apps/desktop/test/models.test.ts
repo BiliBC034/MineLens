@@ -119,10 +119,11 @@ test('descriptions: only if wanted, once the game is closed, and again when what
   await sharp({ create: { width: 320, height: 200, channels: 3, background: '#345' } }).png().toFile(path.join(shots, '2026-01-02_03.04.05.png'));
 
   const library = new Library(path.join(dir, 'library.json'));
+  const worlds = new Worlds(path.join(dir, 'worlds.json'));
   let captions = false;
   const pipeline = new Pipeline({
     library,
-    worlds: new Worlds(path.join(dir, 'worlds.json')),
+    worlds,
     installer: { isComplete: true },
     binDir: dir,
     modelDir: dir,
@@ -174,6 +175,9 @@ test('descriptions: only if wanted, once the game is closed, and again when what
   await until(() => mine().caption === 'Una casa.' && idle());
   pipeline.stop();
   await wait(300);
+  // What is still to be written would bring the folder back.
+  library.flush();
+  worlds.flush();
   await fs.rm(dir, { recursive: true });
 });
 
@@ -185,9 +189,10 @@ test('ores and mobs wait for the game to close', { skip: process.platform === 'w
   const file = path.join(shots, '2026-01-02_03.04.05.png');
   await sharp({ create: { width: 320, height: 200, channels: 3, background: '#456' } }).png().toFile(file);
   const library = new Library(path.join(dir, 'library.json'));
+  const worlds = new Worlds(path.join(dir, 'worlds.json'));
   const pipeline = new Pipeline({
     library,
-    worlds: new Worlds(path.join(dir, 'worlds.json')),
+    worlds,
     installer: { isComplete: true },
     binDir: dir,
     modelDir: dir,
@@ -215,5 +220,8 @@ test('ores and mobs wait for the game to close', { skip: process.platform === 'w
   assert.ok(mine()!.finds!.some((f) => f.value === 'spawner'));
   pipeline.stop();
   await wait(300);
+  // What is still to be written would bring the folder back.
+  library.flush();
+  worlds.flush();
   await fs.rm(dir, { recursive: true });
 });

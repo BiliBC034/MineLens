@@ -126,7 +126,7 @@ Merging into `main` starts `main.yml`:
 1. The same checks again, on what has been merged.
 2. The site and the Firestore rules are deployed.
 3. `.github/next-version.mjs` reads the titles since the last tag. If there is something new, it makes the tag and starts `apps.yml`.
-4. `apps.yml` builds the installers, checks on Windows, macOS and Linux that they install, update and uninstall without leaving anything behind, publishes the release and sends the APK to the testers.
+4. `apps.yml` builds the installers and the APK, publishes the release and sends the APK to the testers. The installers are built and tried by `installers.yml`, on Windows, macOS and Linux: that they start, that an older version updates itself to them, and that uninstalling leaves nothing behind. Pull requests go through the same file.
 
 Installed apps on Windows, and the AppImage, update themselves from the release. macOS, `.deb` and Android only say that there is a new one. So a release reaches people within hours: there is no going back, only another version.
 

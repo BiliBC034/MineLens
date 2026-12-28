@@ -2,16 +2,25 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { worldIdFor } from '@minelens/core';
 import { type Entry, Library } from '../src/library.ts';
 import { Worlds } from '../src/worlds.ts';
 
-const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'minelens-test-'));
+/** One that is kept in a folder of its own, which goes away with the test, once what was still to be written is written. */
+function kept<T extends { flush(): void }>(t: TestContext, Kind: new (file: string) => T): T {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'minelens-test-'));
+  const it = new Kind(path.join(dir, 'kept.json'));
+  t.after(() => {
+    it.flush();
+    fs.rmSync(dir, { recursive: true });
+  });
+  return it;
+}
 const entry = (more: Partial<Entry> = {}): Entry => ({ id: 'a', file: 'a.png', takenAt: 1, width: 1, height: 1, path: 'a', stamp: 'a', ...more });
 
-test('of two edits the newest wins, and what only this computer had is kept and sent back', () => {
-  const library = new Library(path.join(temp(), 'library.json'));
+test('of two edits the newest wins, and what only this computer had is kept and sent back', (t) => {
+  const library = kept(t, Library);
   library.put(entry());
   library.edit('a', { note: 'here', favorite: true });
   const mine = library.get('a')!.editedAt!;
@@ -28,8 +37,8 @@ test('of two edits the newest wins, and what only this computer had is kept and 
   assert.deepEqual([library.get('a')!.note, library.get('a')!.editPending], ['again', false]);
 });
 
-test('finding a server never takes back what a person did with that world', () => {
-  const worlds = new Worlds(path.join(temp(), 'worlds.json'));
+test('finding a server never takes back what a person did with that world', (t) => {
+  const worlds = kept(t, Worlds);
   const id = worldIdFor('play.example.org');
   worlds.detect({ name: 'play.example.org', version: '1.21.7' });
   // It was joined to an album on the phone before this computer had ever signed in.
@@ -41,8 +50,8 @@ test('finding a server never takes back what a person did with that world', () =
   assert.deepEqual([worlds.get(id)!.version, worlds.pending().length], ['1.21.7', 0]);
 });
 
-test('signing out leaves the albums behind, but not the worlds', () => {
-  const worlds = new Worlds(path.join(temp(), 'worlds.json'));
+test('signing out leaves the albums behind, but not the worlds', (t) => {
+  const worlds = kept(t, Worlds);
   worlds.save({ id: 'a', name: 'Shared', album: 'A', editedAt: 0 });
   worlds.save({ id: 'b', name: 'Mine', editedAt: 0 });
   worlds.resetSync();
