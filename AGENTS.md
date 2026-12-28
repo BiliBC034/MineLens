@@ -84,6 +84,12 @@ Playwright uses the Chrome that is installed. For the other browsers: `npx playw
 
 Older versions of the apps stay installed for a while and read the same database. Add fields; do not rename or remove them, and do not make a rule stricter than what the last versions send.
 
+### App Check
+
+The site (reCAPTCHA Enterprise) and Android (Play Integrity) tell Firebase who they are: `apps/ui/src/lib/app-check.ts`. **It is not enforced, and turning it on for Firestore or Authentication would leave every desktop app without the cloud**, because they cannot prove who they are. Doing it needs a way for the desktop to get a token first, and a while for people to update. What protects people's data is `firestore.rules`.
+
+reCAPTCHA is only loaded when somebody signs in or opens a public link, never for reading the site, and nothing may break when it is blocked. The privacy and cookie policies say all this.
+
 ### Syncing, in short
 
 The last edit of each picture wins (`editedAt`). A world that the computer found by itself has `editedAt: 1`, so it never beats what a person has said. Pictures are identified by their hash and worlds of a server by its address, so signing out and in again duplicates nothing: `test/sync.test.mjs` checks it, and it has to go on being true.

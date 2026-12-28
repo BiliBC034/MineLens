@@ -2,7 +2,7 @@ import type { Lang } from '@minelens/core';
 import { BEHIND_CLOUDFLARE, ISSUES, type LegalPage, MEASUREMENT_ID, OWNER, asksAboutCookies, canMeasure } from './site.ts';
 
 /** Raise it whenever the texts change in a way that matters to people. */
-const UPDATED = new Date(2026, 11, 27);
+const UPDATED = new Date(2026, 11, 28);
 
 /** Links are written as [text](address). */
 type Part = string | { list: string[] } | { table: string[][] };
@@ -57,6 +57,7 @@ const es = (): Record<LegalPage, LegalText> => {
                 ['Tus mundos: nombre, seed y versión', 'Pintar el mapa y comprobar las estructuras', 'Prestarte el servicio (art. 6.1.b)'],
                 ['Lo que compartes: el nombre que eliges para el álbum y tus capturas de ese mundo, o una captura con enlace público', 'Enseñárselo a quien tú decidas', 'Prestarte el servicio (art. 6.1.b)'],
                 ['Dirección IP y tipo de navegador, que Google anota al entrar y al cargar la web', 'Evitar abusos y accesos no autorizados', 'Interés legítimo en la seguridad (art. 6.1.f)'],
+                ['Cómo se usa el navegador en la página, que analiza reCAPTCHA de Google al entrar con tu cuenta o abrir un enlace público. En Android, si el móvil y la app son auténticos, que comprueba Google Play Integrity', 'Distinguir a las personas de los programas que abusan del servicio', 'Interés legítimo en la seguridad (art. 6.1.f)'],
                 ['Páginas que visitas, tipo de dispositivo, país aproximado y qué descargas', 'Saber si la web se usa y qué falla', 'Tu consentimiento (art. 6.1.a). Solo si aceptas las cookies de análisis'],
                 ['Tu correo, si participas en las pruebas de la app de Android', 'Enviarte las versiones de prueba', 'Tu consentimiento (art. 6.1.a)'],
               ],
@@ -124,6 +125,8 @@ const es = (): Record<LegalPage, LegalText> => {
                 ['firebaseLocalStorageDb', 'MineLens (Firebase)', 'Necesaria: mantener tu sesión', 'Hasta que salgas'],
                 ['firestore…', 'MineLens (Firebase)', 'Necesaria: tener a mano una copia de tus capturas y coordinar las pestañas abiertas', 'Hasta que la borres en Ajustes'],
                 ['firebase-heartbeat-database', 'MineLens (Firebase)', 'Necesaria: diagnóstico técnico de Firebase', 'Hasta que la borres en Ajustes'],
+                ['firebase-app-check-database', 'MineLens (Firebase)', 'Necesaria: recordar que este navegador ya ha pasado la comprobación de seguridad', '1 día'],
+                ['_GRECAPTCHA', 'Google reCAPTCHA, en google.com', 'Necesaria: seguridad, al entrar con tu cuenta o abrir un enlace público', '6 meses'],
                 ['lang, map-biomes, nickname', 'MineLens', 'Necesarias: recordar tu idioma, cómo ves el mapa y tu nombre en los álbumes', 'Hasta que las borres en Ajustes'],
                 ...(asksAboutCookies ? [['cookies', 'MineLens', 'Necesaria: recordar qué has elegido en el aviso de cookies', '24 meses']] : []),
                 ...(canMeasure
@@ -257,6 +260,7 @@ const en = (): Record<LegalPage, LegalText> => {
                 ['Your worlds: name, seed and version', 'Painting the map and checking structures', 'Providing the service (Art. 6(1)(b))'],
                 ['What you share: the name you choose for the album and your screenshots of that world, or a screenshot with a public link', 'Showing it to whom you decide', 'Providing the service (Art. 6(1)(b))'],
                 ['IP address and kind of browser, which Google logs when you sign in and when the site loads', 'Preventing abuse and unauthorised access', 'Legitimate interest in security (Art. 6(1)(f))'],
+                ['How the browser is used on the page, which Google’s reCAPTCHA analyses when you sign in with your account or open a public link. On Android, whether the phone and the app are genuine, which Google Play Integrity checks', 'Telling people from programs that abuse the service', 'Legitimate interest in security (Art. 6(1)(f))'],
                 ['Pages you visit, kind of device, approximate country and what you download', 'Knowing whether the site is used and what fails', 'Your consent (Art. 6(1)(a)). Only if you accept analytics cookies'],
                 ['Your email, if you take part in testing the Android app', 'Sending you the test versions', 'Your consent (Art. 6(1)(a))'],
               ],
@@ -324,6 +328,8 @@ const en = (): Record<LegalPage, LegalText> => {
                 ['firebaseLocalStorageDb', 'MineLens (Firebase)', 'Necessary: keeping you signed in', 'Until you sign out'],
                 ['firestore…', 'MineLens (Firebase)', 'Necessary: keeping a copy of your screenshots at hand and coordinating open tabs', 'Until you delete it in Settings'],
                 ['firebase-heartbeat-database', 'MineLens (Firebase)', 'Necessary: technical diagnostics of Firebase', 'Until you delete it in Settings'],
+                ['firebase-app-check-database', 'MineLens (Firebase)', 'Necessary: remembering that this browser has passed the security check', '1 day'],
+                ['_GRECAPTCHA', 'Google reCAPTCHA, on google.com', 'Necessary: security, when you sign in with your account or open a public link', '6 months'],
                 ['lang, map-biomes, nickname', 'MineLens', 'Necessary: remembering your language, how you see the map and your name in albums', 'Until you delete them in Settings'],
                 ...(asksAboutCookies ? [['cookies', 'MineLens', 'Necessary: remembering what you chose in the cookie notice', '24 months']] : []),
                 ...(canMeasure

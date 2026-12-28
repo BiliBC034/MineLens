@@ -514,6 +514,15 @@ test('every link and button of the public pages goes where it says', async () =>
   }
   await page.getByRole('link', { name: t('sourceCode') }).click();
   await eventually(() => outside.at(-1), 'https://github.com/BiliBC034/MineLens');
+  // What reCAPTCHA asks to be told, which opens apart.
+  await context.route(/policies\.google\.com/, (route) => route.fulfill({ body: 'Google' }));
+  await page.locator('.landing').getByRole('button', { name: t('signIn'), exact: true }).first().click();
+  for (const name of [t('legal_privacidad'), t('recaptchaTerms')]) {
+    const [google] = await Promise.all([page.waitForEvent('popup'), page.locator('dialog p', { hasText: 'reCAPTCHA' }).getByRole('link', { name, exact: true }).click()]);
+    assert.match(google.url(), /^https:\/\/policies\.google\.com\//);
+    await google.close();
+  }
+  await page.locator('dialog[open]').getByRole('button', { name: t('close') }).click();
   for (const n of [0, 1]) {
     await page.locator('.landing').getByRole('button', { name: t('signIn'), exact: true }).nth(n).click();
     await page.locator('dialog[open]').getByRole('button', { name: t('close') }).click();

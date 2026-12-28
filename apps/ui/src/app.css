@@ -41,6 +41,11 @@
   box-sizing: border-box;
 }
 
+/* It would sit on the phone's navigation. Google allows this if the pages that use it say so, and they do. */
+.grecaptcha-badge {
+  visibility: hidden;
+}
+
 html,
 body,
 #app {
