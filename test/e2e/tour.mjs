@@ -244,7 +244,7 @@ export async function captures(app) {
   await eventually(async () => (await stored('links')).filter((l) => l.$id === code).map((l) => Math.floor(l.x)), [1648]);
   await press(dialog(app), t('publicStop'));
   await button(dialog(app), t('publicLink')).waitFor();
-  assert.equal((await stored('links')).filter((l) => l.$id === code).length, 0);
+  await eventually(async () => (await stored('links')).filter((l) => l.$id === code).length, 0);
 
   await app.keep(dialog(app));
   await press(dialog(app), t('remove'));
@@ -421,7 +421,7 @@ export async function twice(app) {
   await add('Monte B', '888');
   await press(page, t('sameYes'));
   await eventually(async () => (await app.worlds()).filter((w) => /^Monte/.test(w.name) && !w.deleted).length, 1);
-  assert.equal((await app.worlds()).filter((w) => /^Isla/.test(w.name) && !w.deleted).length, 2);
+  await eventually(async () => (await app.worlds()).filter((w) => /^Isla/.test(w.name) && !w.deleted).length, 2);
 }
 
 export async function language(app) {

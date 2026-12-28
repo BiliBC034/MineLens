@@ -120,8 +120,8 @@ test('one’s own pictures: find them, correct them, tick them off, change sever
   await page.getByRole('button', { name: 'Quitar de MineLens' }).click();
   await page.getByRole('button', { name: 'Sí, quitarla' }).click();
   await eventually(() => cards(page).count(), 4);
-  assert.deepEqual(Object.keys(await saved(4)).sort(), ['$id', 'deleted', 'editedAt', 'file', 'height', 'id', 'takenAt', 'width']);
-  assert.equal((await stored(`users/${session.uid}/images`)).length, 4);
+  await eventually(async () => Object.keys(await saved(4)).sort(), ['$id', 'deleted', 'editedAt', 'file', 'height', 'id', 'takenAt', 'width']);
+  await eventually(async () => (await stored(`users/${session.uid}/images`)).length, 4);
   assert.deepEqual(ana.errors, []);
   await ana.close();
 });
@@ -272,7 +272,7 @@ test('two people share a world: an invitation, everybody’s pictures, and who h
   await bru.page.getByLabel('Tu nombre en el álbum').fill('Bru');
   await bru.page.getByRole('button', { name: 'Unirme' }).click();
   await bru.page.getByText('Compartido con 1 persona').waitFor();
-  assert.equal((await stored(`users/${bru.session.uid}/worlds`)).length, 1);
+  await eventually(async () => (await stored(`users/${bru.session.uid}/worlds`)).length, 1);
 
   for (const who of [ana, bru]) {
     await tab(who.page, 'Capturas');
