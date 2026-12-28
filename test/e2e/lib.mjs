@@ -59,19 +59,18 @@ export async function site() {
 export const speak = (lang) => (key, vars) => translate(lang, key, vars);
 export const t = speak('es');
 
-/** Waits until something is so, and says what it was if it never is. */
+/** Waits until something is so, and says what it was if it never is. A page that is loading again is not an answer yet. */
 export async function eventually(read, wanted, message) {
-  let last;
-  for (const end = Date.now() + 20_000; Date.now() < end; ) {
-    last = await read();
+  for (const end = Date.now() + 20_000; ; ) {
     try {
-      assert.deepEqual(last, wanted);
+      assert.deepEqual(await read(), wanted, message);
       return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 100));
+    } catch (e) {
+      const later = e instanceof assert.AssertionError || /context was destroyed/.test(e.message);
+      if (!later || Date.now() > end) throw e;
     }
+    await new Promise((r) => setTimeout(r, 100));
   }
-  assert.deepEqual(last, wanted, message);
 }
 
 export const cards = (page) => page.locator('.gallery li');
