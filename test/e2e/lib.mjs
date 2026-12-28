@@ -300,7 +300,14 @@ export async function newComputer(pictures) {
     fs.mkdirSync(path.join(game, 'saves', name), { recursive: true });
     fs.writeFileSync(path.join(game, 'saves', name, 'level.dat'), gzipSync(level));
   };
-  return { home, game, take, save, remove: () => fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) };
+  const running = [];
+  /** Whatever happens in the test, no window may stay open, or the run would never end. */
+  const remove = async () => {
+    for (const close of running) await close();
+    // Windows takes a moment to let go of the files of a program that has just ended.
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  };
+  return { home, game, take, save, running, remove };
 }
 
 /** A window that something else covers stops drawing, and then nothing in it can be pressed. */
@@ -308,12 +315,14 @@ const AWAKE = ['--disable-backgrounding-occluded-windows', '--disable-renderer-b
 /** Asking for the keychain of a Mac opens a window that nobody is there to answer. */
 const KEYCHAIN = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
 
-/** `t` is the test: whatever happens in it, no window may stay open, or the run would never end. */
-export async function desktop(t, { home }, lang = 'es') {
+export async function desktop({ home, running }, lang = 'es') {
+  // Each system says in its own way which language it is in, so the first time it is told as if it had been chosen.
+  const config = path.join(home, 'data/config.json');
+  if (!fs.existsSync(config)) fs.writeFileSync(config, JSON.stringify({ language: lang }));
   const electron = await playwright._electron.launch({
     // Says where the program is, and downloads it if it is not there yet.
     executablePath: createRequire(import.meta.url)('electron'),
-    args: ['-r', path.join(import.meta.dirname, 'computer.cjs'), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(BUILD, 'app'), `--user-data-dir=${path.join(home, 'data')}`, `--lang=${lang}`, ...AWAKE, ...KEYCHAIN],
+    args: ['-r', path.join(import.meta.dirname, 'computer.cjs'), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.join(BUILD, 'app'), `--user-data-dir=${path.join(home, 'data')}`, ...AWAKE, ...KEYCHAIN],
     env: {
       ...process.env,
       HOME: home,
@@ -323,17 +332,21 @@ export async function desktop(t, { home }, lang = 'es') {
       XDG_CONFIG_HOME: path.join(home, '.config'),
       XDG_DATA_HOME: path.join(home, '.local/share'),
       XDG_CACHE_HOME: path.join(home, '.cache'),
-      LANG: lang === 'es' ? 'es_ES.UTF-8' : 'en_US.UTF-8',
-      LANGUAGE: lang,
       E2E_FIRESTORE: EMULATORS[0],
       E2E_AUTH: EMULATORS[1],
     },
   });
-  const process_ = electron.process();
+  const program = electron.process();
   let ended = false;
-  const gone = new Promise((done) => process_.once('exit', () => done((ended = true))));
-  const close = () => (ended ? undefined : electron.close().catch(() => {}));
-  t.after(close);
+  const gone = new Promise((done) => program.once('exit', () => done((ended = true))));
+  const close = async () => {
+    if (ended) return;
+    const late = setTimeout(() => program.kill('SIGKILL'), 10_000);
+    await electron.close().catch(() => {});
+    await gone;
+    clearTimeout(late);
+  };
+  running.push(close);
   await electron.context().exposeBinding('controlUsed', (_, event, id) => usage.app.record(event, id));
   const page = await electron.firstWindow();
   await page.evaluate(recorder);

@@ -22,7 +22,7 @@ after(async () => {
 test('the first time it asks about signing in, once, and works without an account', async (t) => {
   const computer = await newComputer(PICTURES);
   t.after(computer.remove);
-  let app = await desktop(t, computer);
+  let app = await desktop(computer);
   const { page } = app;
   await page.getByRole('heading', { name: '¿Quieres iniciar sesión?' }).waitFor();
   // It covers everything, and Escape does not get rid of it.
@@ -57,7 +57,7 @@ test('the first time it asks about signing in, once, and works without an accoun
   assert.deepEqual(app.errors, []);
   await app.close();
 
-  app = await desktop(t, computer);
+  app = await desktop(computer);
   await eventually(() => cards(app.page).count(), 4);
   assert.equal(await app.page.locator('dialog[open]').count(), 0);
   assert.equal(await app.page.locator('.offer').count(), 0);
@@ -67,7 +67,7 @@ test('the first time it asks about signing in, once, and works without an accoun
 test('signing in, out and in again duplicates neither pictures nor worlds, and an album stays', async (t) => {
   const computer = await newComputer(PICTURES);
   t.after(computer.remove);
-  const app = await desktop(t, computer);
+  const app = await desktop(computer);
   const { page } = app;
   const browser = await visitor();
   const window = browser.page;
@@ -177,13 +177,13 @@ test('every button of the app does its job in its window', async (it) => {
   const computer = await newComputer(Object.fromEntries(VARIED.map((p, i) => [names[i], p])));
   computer.save('Mi isla', -42n, '1.21.7');
   it.after(computer.remove);
-  let app = await desktop(it, computer, 'en');
+  let app = await desktop(computer, 'en');
   await app.page.getByRole('button', { name: t('welcomeSkip') }).click();
   await eventually(() => app.page.evaluate(() => window.minelens.status().then((s) => [s.pending, s.busy])), [0, '']);
   await app.close();
   lived(computer);
 
-  app = await desktop(it, computer, 'en');
+  app = await desktop(computer, 'en');
   const { page } = app;
   const status = (key) => () => page.evaluate((k) => window.minelens.status().then((s) => (k in s ? s[k] : s.settings[k])), key);
   const line = (text) => page.locator('.settings .line', { hasText: text });
